@@ -58,7 +58,7 @@ flowchart LR
 ## Security Model Summary
 
 - **Cryptography:** `Ed25519` signatures with domain separators (`relaysms/v2/msg\0`, `relaysms/v2/window\0`, `relaysms/v2/ack\0`), `BLAKE2b-256` (`relaysms/v2/fp\0`) peer fingerprints, `X25519` `crypto_box_seal` (verified across Kotlin `lazysodium` and independent Python `libsodium` vectors in [`fixtures/wire-v2.json`](fixtures/wire-v2.json)).
-- **Hardware Keystore:** Receiver signing key requires `BIOMETRIC_STRONG` per session (`1800s` window, invalidated on new biometrics); decryption box key and sender keys wrap under hardware-backed AES-GCM (`noBackupFilesDir`) with dual-HWM monotonic state integrity.
+- **Hardware Keystore:** Receiver signing key uses `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` (requiring a fresh `BIOMETRIC_STRONG` fingerprint prompt on every window open, extend, and signed close; local close needs none; permanently invalidated on new biometrics); decryption box key and sender keys wrap under hardware-backed AES-GCM (`noBackupFilesDir`) with dual-HWM monotonic state integrity.
 - **Zero-History Receiver:** Messages are delivered at-most-once to an in-memory sink with `FLAG_SECURE`, generic lock-screen notifications, `EXTRA_IS_SENSITIVE` clipboard tags, and automatic clearing (`45s` after view, `min(expires_at, +10m)` if unviewed).
 - **Relay Hardening:** Forced RLS on all `relay_private.*` tables, `SECURITY DEFINER` RPCs, `200`-row cap per recipient, `2h` dedupe retention, per-actor isolated rate limits, and `ADMIN_ORIGIN` strict CORS.
 

@@ -20,7 +20,7 @@ This log records all non-trivial architectural and product decisions made for Re
 
 ## D4 — Keystore Separation by Role & Option B Receiver Signing (Stage 4b Q2)
 
-- **Decision:** Sender wraps signing/box keys in Keystore without user-authentication gating so background SMS capture & sealing works while the phone is locked inside an open window. Receiver wraps its **signing** key (`relaysms/v2/window`, `relaysms/v2/ack`) behind `BIOMETRIC_STRONG` (`1800s` window matching the 30-minute continuous session limit, invalidated permanently on biometric re-enrollment), while wrapping its **box** decryption key without user auth so incoming codes can still arrive/process inside an open window.
+- **Decision:** Sender wraps signing/box keys in Keystore without user-authentication gating so background SMS capture & sealing works while the phone is locked inside an open window. Receiver wraps its **signing** key (`relaysms/v2/window`, `relaysms/v2/ack`) behind `BIOMETRIC_STRONG` using `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` (`BiometricPrompt.CryptoObject` prompt on every window open, extend, and signed close; local ledger close uses no signing key and needs no prompt; invalidated permanently on new biometric enrollment), while wrapping its **box** decryption key without user auth so incoming codes can still arrive/process inside an open window.
 
 ## D5 — Sender Fork Strategy & Unfiltered Window Forwarding
 
@@ -43,3 +43,8 @@ This log records all non-trivial architectural and product decisions made for Re
 
 - **Decision:** Keep `CodeQL`, `dependency-review`, and `actions/attest-build-provenance` enabled in workflows while gating Code Scanning SARIF upload (`upload: never` when private, `always` when public), `dependency-review` PR execution (`!github.event.repository.private`), and artifact provenance attestation (`github.event.repository.private == false`).
 - **Reason:** On GitHub Free, Code Scanning API upload, Dependency Review API calls, Secret Scanning / Push Protection, Private Vulnerability Reporting, and Sigstore Artifact Attestations require GitHub Advanced Security on private repositories and become free automatically once repository visibility is switched to Public. CodeQL still runs full database extraction & analysis on private runs and logs any local SARIF findings directly.
+
+## D10 — Release Ancestry Guard & Env-Only Workflow Secrets
+
+- **Decision:** Enforce that every `v*` release tag in `.github/workflows/release.yml` resolves to an ancestor of `origin/main` before building release artifacts, and eliminate all `${{ secrets.* }}` shell interpolations and CLI `--password` arguments in `.github/workflows/deploy-instance.yml` (relying strictly on step `env:` variables `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, and `FCM_SA_JSON`).
+- **Reason:** Prevents accidental release tagging from unreviewed side branches and keeps secret values out of command-line `argv` and bash template expansion. Also rely on local `tools/bootstrap_admin.mjs` / GitHub Pages setup link for single-owner provisioning without placing secrets into version control.
