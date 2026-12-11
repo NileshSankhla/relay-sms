@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Relay SMS — Consent-Based End-to-End Encrypted OTP Relay</title>
+  <link rel="stylesheet" href="./site.css">
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <h1>Relay SMS (v2)</h1>
+      <p class="subtitle">Consent-first, self-hosted, end-to-end sealed SMS verification code relay for Android 14+.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="./admin/">Open Universal Admin Panel</a>
+        <a class="btn" href="https://github.com/NileshSankhla/relay-sms">View Source on GitHub</a>
+        <a class="btn" href="https://github.com/NileshSankhla/relay-sms/blob/main/docs/SELF_HOST_GUIDE.md">Self-Host Guide</a>
+      </div>
+    </header>
+
+    <div class="banner-warn">
+      <strong>Pre-release status:</strong> Release &amp; daily-use verdict remains <strong>NO-GO</strong> until real physical-device verification and fresh-eyes adversarial review complete. Read <code>LIMITATIONS.md</code> and <code>THREAT_MODEL.md</code> before deploying.
+    </div>
+
+    <section class="grid">
+      <article class="card">
+        <h2>Consent by Design</h2>
+        <p>Messages only forward while the receiver phone explicitly unlocks with <code>BIOMETRIC_STRONG</code> and signs a timed window (5–15 min, 30 min max session) alongside a persistent foreground notification.</p>
+      </article>
+      <article class="card">
+        <h2>Zero-Knowledge Relay</h2>
+        <p>Sender seals every code with libsodium (<code>Ed25519</code> + <code>crypto_box_seal</code>) before upload. Supabase and FCM never hold decryption keys and never log message text or sender numbers.</p>
+      </article>
+      <article class="card">
+        <h2>Bring Your Own Instance</h2>
+        <p>No hardcoded backend or Firebase keys ship inside release APKs. Fork, deploy with GitHub Actions, open the universal Admin Panel here, and enroll both phones by scanning a Setup QR.</p>
+      </article>
+    </section>
+
+    <section class="card">
+      <h2>3-Step Quick Start</h2>
+      <ol>
+        <li><strong>Deploy backend:</strong> Create fresh Supabase + Firebase projects, set fork Secrets, and run the <em>Deploy Instance</em> workflow.</li>
+        <li><strong>Open Admin Panel:</strong> Launch <a href="./admin/"><code>./admin/</code></a>, enroll TOTP MFA (<code>aal2</code>), load your public Supabase/Firebase settings, and issue Receiver + Sender invites.</li>
+        <li><strong>Scan Setup QR &amp; Pair:</strong> Scan each Setup QR at first launch, disable RCS in Google Messages on the Sender, compare bilateral pairing safety codes in person, approve the route in Admin Panel, and open a window whenever needed.</li>
+      </ol>
+    </section>
+
+    <footer>
+      <p>Licensed under GNU GPL-3.0-or-later. Sender app is derived from Fossify Messages v1.10.3 (see <code>NOTICE</code>). Zero analytics, zero cookies, zero tracking scripts.</p>
+    </footer>
+  </main>
+</body>
+</html>

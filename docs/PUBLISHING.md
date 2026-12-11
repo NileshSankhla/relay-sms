@@ -1,0 +1,28 @@
+# Checklist Before Making the Repository Public
+
+The repository is intentionally **PRIVATE** until every gate below is verified by the repository owner. **Do not switch visibility to Public until every box is checked.**
+
+## 1. Real Physical-Device Verification (Stage 7)
+
+- [ ] Install signed release `:sender` APK on real sender device(s); disable Google Messages RCS chats; switch default SMS app cleanly; verify ordinary SMS/MMS reception, compose, and notifications remain rock solid.
+- [ ] Install signed release `:receiver` APK on real receiver device; complete `BIOMETRIC_STRONG` enrollment using the Admin Panel's Setup QR / link.
+- [ ] Complete in-person bilateral QR pairing, fingerprint word/digit verification, and admin route approval.
+- [ ] Verify end-to-end synthetic OTP delivery inside an open timed window (including screen locked + background FCM wake), immediate rejection after **Close Window Now** or expiry, and automatic 45s viewed / 10m unviewed screen & notification wipe.
+- [ ] Verify default SMS rollback (switching sender phone back to OEM/Google Messages retains every SMS intact).
+- [ ] Check OEM battery settings ("Unrestricted") and confirm physical device stability over multiple sleep cycles.
+
+## 2. Fresh-Eyes Security Review (Stage 6)
+
+- [ ] Independent fresh-context review of replay resistance, relay-injection defense, state rollback handling, clock jump / role loss edge cases, queue cap (50 sender / 200 relay), revoked-peer propagation, malicious QR handling, and log-leak resistance.
+- [ ] Confirm all findings from the fresh review are fixed and re-tested.
+
+## 3. Repository & Cloud Cleanliness Audit
+
+- [ ] Confirm `gitleaks git --redact=100 --log-opts="--all"` exits with `0` findings across the entire git history.
+- [ ] Confirm zero personal phone numbers, OTPs, personal emails (aside from git commit author metadata if desired), Supabase refs, Firebase IDs, or real user IDs exist anywhere in source, fixtures, docs, issues, or workflow logs.
+- [ ] Confirm GitHub Branch Protection (`main`), Private Vulnerability Reporting, Secret Scanning, and Push Protection are enabled.
+- [ ] Confirm production Supabase project has legacy `anon` & `service_role` keys disabled, sign-ups OFF, TOTP MFA enforced for admin, `ADMIN_ORIGIN` set strictly to the GitHub Pages origin, and release keystore backed up securely offline.
+
+## 4. Flip Visibility
+
+Once every item above passes, update [`README.md`](../README.md) & `REPORT.md` verdicts, tag a non-pre-release `v1.0.0`, and switch repository visibility to **Public** under **Settings -> General -> Danger Zone -> Change repository visibility**.
