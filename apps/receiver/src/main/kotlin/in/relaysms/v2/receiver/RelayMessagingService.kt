@@ -66,6 +66,7 @@ class RelayMessagingService : FirebaseMessagingService() {
     }
 
     private fun handleTokenUpdate(token: String) {
+        android.util.Log.i("RelayFcm", "FCM onNewToken len=${token.length}")
         val runtime = ReceiverRuntime.getInstance(applicationContext)
         runtime.ensureFirebaseInitialized()
         val ok = runtime.registerPushToken(token)

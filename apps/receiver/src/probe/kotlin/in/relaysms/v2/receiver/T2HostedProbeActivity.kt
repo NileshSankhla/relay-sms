@@ -53,7 +53,10 @@ class T2HostedProbeActivity : Activity() {
                     val initialized = runtime.ensureFirebaseInitialized()
                     val tok = if (initialized) {
                         runCatching {
-                            Tasks.await(FirebaseMessaging.getInstance().token, 10, TimeUnit.SECONDS)
+                            Tasks.await(FirebaseMessaging.getInstance().deleteToken(), 10, TimeUnit.SECONDS)
+                        }
+                        runCatching {
+                            Tasks.await(FirebaseMessaging.getInstance().token, 15, TimeUnit.SECONDS)
                         }.getOrNull()
                     } else {
                         null
