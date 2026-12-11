@@ -144,6 +144,63 @@ test('network errors identify the endpoint without exposing query strings or fac
   await assert.rejects(api.fetchRegistry('fixture-session'), /Relay POST \/functions\/v1\/relay\/v2\/admin\/registry/);
 });
 
+test('RelayAdminApi invokes fetch without binding this to the RelayAdminApi instance (prevents Window.fetch Illegal invocation)', async () => {
+  const originalFetch = globalThis.fetch;
+  const seenUrls = [];
+  function strictWindowFetch(url) {
+    if (this !== undefined && this !== globalThis) {
+      throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+    }
+    const u = String(url);
+    seenUrls.push(u);
+    if (u.endsWith('/functions/v1/relay/health')) {
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    }
+    if (u.endsWith('/auth/v1/token?grant_type=password')) {
+      return Promise.resolve(new Response(JSON.stringify({ access_token: makeJwt('aal1') }), { status: 200 }));
+    }
+    if (u.endsWith('/functions/v1/relay/v2/admin/registry')) {
+      return Promise.resolve(new Response(JSON.stringify({ installations: [], routes: [] }), { status: 200 }));
+    }
+    if (u.endsWith('/auth/v1/logout?scope=local')) {
+      return Promise.resolve(new Response('', { status: 204 }));
+    }
+    return Promise.resolve(new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 }));
+  }
+
+  try {
+    globalThis.fetch = strictWindowFetch;
+    const defaultApi = new RelayAdminApi(() => ({
+      supabaseUrl: 'https://demo.supabase.co',
+      publishableKey: 'sb_publishable_demo',
+    }));
+
+    const health1 = await defaultApi.probeHealth(null);
+    assert.equal(health1.publicHealthOk, true);
+    assert.equal(health1.publicHealthCorsBlocked, false);
+
+    const login1 = await defaultApi.signInWithPassword('admin@example.com', 'supersecret123');
+    assert.equal(login1.claims.aal, 'aal1');
+
+    const reg1 = await defaultApi.fetchRegistry(makeJwt('aal2'));
+    assert.deepEqual(reg1, { installations: [], routes: [] });
+
+    await defaultApi.logoutBestEffort(login1.accessToken);
+    assert(seenUrls.some((u) => u.endsWith('/auth/v1/logout?scope=local')));
+
+    const explicitApi = new RelayAdminApi(
+      () => ({ supabaseUrl: 'https://demo.supabase.co', publishableKey: 'sb_publishable_demo' }),
+      strictWindowFetch,
+    );
+    const health2 = await explicitApi.probeHealth(null);
+    assert.equal(health2.publicHealthOk, true);
+    const login2 = await explicitApi.signInWithPassword('admin@example.com', 'supersecret123');
+    assert.equal(login2.claims.aal, 'aal1');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('loadRuntimeConfig parses app-relative config.json', async () => {
   let requestedUrl;
   const cfg = await loadRuntimeConfig(async (url) => {

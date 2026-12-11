@@ -51,7 +51,11 @@ export class RelayAdminApi {
 
   constructor(getConfig: () => RuntimeConfig, fetchImpl: FetchLike = fetch) {
     this.getConfig = getConfig;
-    this.fetchImpl = fetchImpl;
+    // Never invoke browser fetch as a method on `this` (throws Window.fetch Illegal invocation).
+    this.fetchImpl = (input, init) =>
+      typeof globalThis.fetch === 'function' && fetchImpl === globalThis.fetch
+        ? globalThis.fetch(input, init)
+        : fetchImpl(input, init);
   }
 
   private requireValidConfig(): RuntimeConfig {
