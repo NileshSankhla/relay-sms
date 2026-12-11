@@ -19,7 +19,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Verify tagged commit is on main
+        run: |
+          set -eu
+          git show-ref --verify --quiet refs/remotes/origin/main || git fetch --no-tags origin main
+          TAG_SHA="$(git rev-parse HEAD)"
+          if ! git merge-base --is-ancestor "$TAG_SHA" origin/main; then
+            echo "::error::Tag commit $TAG_SHA is not an ancestor of origin/main; refusing release." >&2
+            exit 1
+          fi
+          echo "Verified tag commit $TAG_SHA is reachable from origin/main."
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
