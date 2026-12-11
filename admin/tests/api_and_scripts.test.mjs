@@ -138,10 +138,10 @@ test('network errors identify the endpoint without exposing query strings or fac
 
   await assert.rejects(api.signInWithPassword('admin@example.com', 'test-password'), /Supabase Auth POST \/auth\/v1\/token/);
   await assert.rejects(
-    api.challengeAndVerifyTotp('test-token', 'factor-id-123', '123456'),
+    api.challengeAndVerifyTotp('fixture-session', 'factor-id-123', '123456'),
     /Supabase Auth POST \/auth\/v1\/factors\/\{id\}\/challenge/,
   );
-  await assert.rejects(api.fetchRegistry('test-token'), /Relay POST \/functions\/v1\/relay\/v2\/admin\/registry/);
+  await assert.rejects(api.fetchRegistry('fixture-session'), /Relay POST \/functions\/v1\/relay\/v2\/admin\/registry/);
 });
 
 test('loadRuntimeConfig parses app-relative config.json', async () => {

@@ -2,7 +2,7 @@
 
 Follow this end-to-end guide to run your own private Supabase + Firebase backend and connect the official Relay SMS release APKs without modifying or recompiling APK source code.
 
-> **Pre-Release Reminder:** Keep repository visibility private / test carefully with synthetic SMS first. Review [`LIMITATIONS.md`](../LIMITATIONS.md) before daily use.
+> **Current Verification Verdict:** Release and daily-use verdict remains **NO-GO** until your real-phone synthetic SMS test passes (see [`OWNER_CHECKLIST.md`](OWNER_CHECKLIST.md) and [`LIMITATIONS.md`](../LIMITATIONS.md)). Keep your fork's Actions secrets, DB password, and Firebase service-account JSON private—never commit them.
 
 ---
 
@@ -46,27 +46,27 @@ Follow this end-to-end guide to run your own private Supabase + Firebase backend
    - `dry_run`: `false`
 5. In the Supabase Dashboard under **Authentication -> Users**, create that one user manually with a strong password (`Auto Confirm User: true`), then re-run **Deploy Instance** once (or insert the UUID into `relay_private.admins`) so your UUID is allowlisted.
 
-> Alternative: Run locally from your workstation using the Supabase CLI and `node tools/bootstrap_admin.mjs --ref <your-ref>`.
+> Alternative: Run locally from your workstation after installing migrations/Edge function (`node tools/bootstrap_admin.mjs --ref <your-20-char-ref> --allow-unlisted`). Note: run `npx --yes supabase --version` once if `supabase` is not already installed on your `PATH`.
 
 ---
 
 ## Step 4 — First Admin Sign-In & TOTP MFA
 
-1. Open your universal Admin Panel (`https://<your-username>.github.io/relay-sms/admin/`, or serve locally with `node tools/start_admin.mjs --ref <your-ref>`).
-2. Expand **Instance Configuration**, enter your **Supabase URL**, **Publishable Key**, and click **Load from `google-services.json` (local RAM only)** (or type the public Firebase fields), then click **Save Public Config Locally**.
-3. Sign in with your admin email & password, scan the generated TOTP QR into an authenticator app (e.g. Aegis / Bitwarden / Google Authenticator), verify the 6-digit code to upgrade your session to **`aal2`**.
+1. Open your universal Admin Panel (`https://<your-username>.github.io/relay-sms/admin/#c=...` setup link, or open `https://<your-username>.github.io/relay-sms/admin/` / local `node tools/start_admin.mjs --ref <your-ref>`).
+2. If not pre-populated by a setup link, expand **Instance Configuration (Public only)**, enter **Supabase Project URL** (`https://<ref>.supabase.co`), **Supabase Publishable Key** (`sb_publishable_...`), and click **Load from `google-services.json` (local RAM only)** (or enter public Firebase fields), then click **Save Public Config Locally**.
+3. Sign in with your admin email & password (**Continue to MFA**), scan the generated TOTP QR into an authenticator app, and enter the 6-digit code (**Verify & Enable TOTP**) to upgrade your session to **`aal2`**.
 
 ---
 
 ## Step 5 — Install APKs & Enroll Both Phones
 
-1. Download signed release APKs (`relaysms-sender-*.apk` and `relaysms-receiver-*.apk`) from GitHub Releases and verify their SHA-256 digests against `SHA256SUMS.txt`.
-2. Verify strong biometrics (Class 3 fingerprint/face) are enrolled on the **Receiver** phone.
-3. On the Sender phone, **turn OFF RCS chats in Google Messages** first (`Messages settings -> RCS chats -> OFF`).
-4. In the Admin Panel:
-   - Issue a **`receiver`** invite -> Display its **Setup QR** -> Open **Relay SMS Receiver**, tap **Scan Setup QR** (or paste the `relaysms://setup#c=...` setup link), name the phone, confirm with biometric prompt.
-   - Issue a **`sender`** invite -> Display its **Setup QR** -> Open **Relay SMS Sender**, walk through the Setup Wizard (RCS confirmation -> Default SMS role -> **Scan Setup QR** in Step 4).
-5. Clear both invites from the Admin Panel once both devices enroll.
+1. Download signed release APKs (`relaysms-sender-*.apk` and `relaysms-receiver-*.apk`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/NileshSankhla/relay-sms/releases) and verify digests (`sha256sum -c SHA256SUMS.txt`).
+2. Verify a strong biometric (`Class 3` fingerprint) is enrolled on the **Receiver** phone.
+3. On the Sender phone, **turn OFF RCS chats in Google Messages** first (`Profile -> Messages settings -> RCS chats -> Turn on RCS chats: OFF`).
+4. In the Admin Panel (**Enrollment Invites**):
+   - Issue a **`receiver`** invite -> Display its **Phone Setup QR & Link** -> Open **Relay SMS Receiver**, tap **Scan Setup QR** (or paste `relaysms://setup#c=...`), name the phone, tap **Enroll & Create Keys**, and confirm with biometric prompt.
+   - Issue a **`sender`** invite -> Display its **Phone Setup QR & Link** -> Open **Relay SMS Sender**, walk through the Setup Wizard (RCS confirmation -> **Set Relay SMS as Default SMS App** + Notifications/Dual-SIM -> **Scan Setup QR** in Step 4 -> **Enroll Sender Phone**).
+5. Click **Clear Invite** in Admin Panel once both devices enroll.
 
 ---
 
@@ -74,10 +74,11 @@ Follow this end-to-end guide to run your own private Supabase + Firebase backend
 
 1. Bring both phones together:
    - Receiver opens **Pair -> Scan Sender QR**; Sender opens **Menu -> Pair Receiver -> Start Bilateral QR Pairing**.
-   - Scan Sender's QR with Receiver -> Scan Receiver's reply QR with Sender -> **Compare the 6-word & digit safety codes aloud** and confirm on both screens.
-2. In the Admin Panel, inspect **Pairs & Routes**, confirm fingerprints match, and click **Approve Route**.
-3. Enable forwarding on the Sender (`Menu -> Relay Forwarding -> Enable SMS forwarding`), acknowledge the clear privacy notice (all incoming texts while a window is open are forwarded; existing inbox history is never sent), and keep both apps on **Unrestricted** battery mode.
-4. Whenever you need an OTP on the Receiver phone, unlock with biometric on **Consent -> Open 5 / 10 / 15 min Window**. Close anytime with **CLOSE WINDOW NOW**.
+   - Scan Sender's QR with Receiver -> tap **2. Scan Receiver's Reply QR** on Sender -> **Compare the 6-word & digit safety codes aloud** and tap **Fingerprints Match — Confirm** on both phones.
+2. In the Admin Panel (**Pairs & Routes**), confirm fingerprints and nonce match and click **Approve Route**.
+3. On Sender, open **Menu -> Relay Forwarding -> Enable SMS forwarding** and set SIM scope. Acknowledge the privacy notice: while a window is open, **every incoming text message on the sender phone — including personal, bank, and family texts — appears on the receiver phone** (existing inbox history is never sent, and you can switch forwarding off anytime).
+4. Set Android **Settings -> Apps -> App info -> Battery -> Unrestricted** on both apps (disable OEM Sleeping apps on Samsung One UI).
+5. Whenever you need an OTP on Receiver, open **Consent** -> pick sender -> tap **5 min** / **10 min** / **15 min** -> authenticate with **`BIOMETRIC_STRONG`** (a fingerprint prompt runs on every window open, extend, and signed close). Tap **CLOSE WINDOW NOW** anytime (closes the local ledger immediately with no prompt required).
 
 ## Rolling Back Anytime (Sender Phone)
 
