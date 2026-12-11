@@ -1,0 +1,5 @@
+project_id = "relay-access-review"
+[auth]
+enable_signup = false
+[functions.relay]
+verify_jwt = false
