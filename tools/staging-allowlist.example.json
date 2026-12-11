@@ -1,0 +1,5 @@
+{
+  "allowedStagingRefs": [
+    "<20-char-supabase-staging-project-ref>"
+  ]
+}

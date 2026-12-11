@@ -1,0 +1,82 @@
+{
+  "constants": {
+    "recipient_queue_cap": 200,
+    "msg_ttl_ms": 900000,
+    "window_ttl_ms": 1800000,
+    "ack_ttl_ms": 1800000,
+    "dedupe_ttl_ms": 7200000,
+    "control_ttl_ms": 86400000,
+    "msg_min_bytes": 218,
+    "msg_max_bytes": 8474,
+    "window_bytes": 187,
+    "ack_bytes": 187
+  },
+  "direction_and_route": [
+    { "name": "msg_sender_to_receiver_active", "actor": "S", "to": "R", "kind": "msg", "bytes": 218, "route_active": true, "expect_status": 200 },
+    { "name": "ack_sender_to_receiver_active", "actor": "S", "to": "R", "kind": "ack", "bytes": 187, "route_active": true, "expect_status": 200 },
+    { "name": "window_receiver_to_sender_active", "actor": "R", "to": "S", "kind": "window", "bytes": 187, "route_active": true, "expect_status": 200 },
+    { "name": "msg_receiver_to_sender_rejected", "actor": "R", "to": "S", "kind": "msg", "bytes": 218, "route_active": true, "expect_status": 403 },
+    { "name": "ack_receiver_to_sender_rejected", "actor": "R", "to": "S", "kind": "ack", "bytes": 187, "route_active": true, "expect_status": 403 },
+    { "name": "window_sender_to_receiver_rejected", "actor": "S", "to": "R", "kind": "window", "bytes": 187, "route_active": true, "expect_status": 403 },
+    { "name": "msg_sender_to_unpaired_receiver_rejected", "actor": "S", "to": "R2", "kind": "msg", "bytes": 218, "route_active": false, "expect_status": 403 },
+    { "name": "msg_inactive_route_rejected", "actor": "S", "to": "R", "kind": "msg", "bytes": 218, "route_active": false, "expect_status": 403 }
+  ],
+  "size_and_framing": [
+    { "name": "msg_min_218", "actor": "S", "to": "R", "kind": "msg", "first_byte": "02", "bytes": 218, "expect_status": 200 },
+    { "name": "msg_max_8474", "actor": "S", "to": "R", "kind": "msg", "first_byte": "02", "bytes": 8474, "expect_status": 200 },
+    { "name": "msg_under_217", "actor": "S", "to": "R", "kind": "msg", "first_byte": "02", "bytes": 217, "expect_status": 400 },
+    { "name": "msg_over_8475", "actor": "S", "to": "R", "kind": "msg", "first_byte": "02", "bytes": 8475, "expect_status": 400 },
+    { "name": "window_exact_187", "actor": "R", "to": "S", "kind": "window", "first_byte": "02", "bytes": 187, "expect_status": 200 },
+    { "name": "window_under_186", "actor": "R", "to": "S", "kind": "window", "first_byte": "02", "bytes": 186, "expect_status": 400 },
+    { "name": "window_over_188", "actor": "R", "to": "S", "kind": "window", "first_byte": "02", "bytes": 188, "expect_status": 400 },
+    { "name": "ack_exact_187", "actor": "S", "to": "R", "kind": "ack", "first_byte": "02", "bytes": 187, "expect_status": 200 },
+    { "name": "ack_under_186", "actor": "S", "to": "R", "kind": "ack", "first_byte": "02", "bytes": 186, "expect_status": 400 },
+    { "name": "ack_over_188", "actor": "S", "to": "R", "kind": "ack", "first_byte": "02", "bytes": 188, "expect_status": 400 },
+    { "name": "msg_wrong_wrapper_01", "actor": "S", "to": "R", "kind": "msg", "first_byte": "01", "bytes": 218, "expect_status": 400 }
+  ],
+  "ttl": [
+    { "name": "msg_before_expiry", "actor": "S", "to": "R", "kind": "msg", "bytes": 218, "age_ms": 895000, "expect_listed": true, "expect_fetch_status": 200 },
+    { "name": "msg_at_expiry", "actor": "S", "to": "R", "kind": "msg", "bytes": 218, "age_ms": 900000, "expect_listed": false, "expect_fetch_status": 404 },
+    { "name": "window_before_expiry", "actor": "R", "to": "S", "kind": "window", "bytes": 187, "age_ms": 1795000, "expect_listed": true, "expect_fetch_status": 200 },
+    { "name": "window_at_expiry", "actor": "R", "to": "S", "kind": "window", "bytes": 187, "age_ms": 1800000, "expect_listed": false, "expect_fetch_status": 404 },
+    { "name": "ack_before_expiry", "actor": "S", "to": "R", "kind": "ack", "bytes": 187, "age_ms": 1795000, "expect_listed": true, "expect_fetch_status": 200 },
+    { "name": "ack_at_expiry", "actor": "S", "to": "R", "kind": "ack", "bytes": 187, "age_ms": 1800000, "expect_listed": false, "expect_fetch_status": 404 }
+  ],
+  "queue_cap": {
+    "cap": 200,
+    "at_cap_status": 429,
+    "expired_still_occupies_before_cleanup": true,
+    "cleanup_or_ack_frees_slot": true
+  },
+  "idempotency": {
+    "retry_same_client_msg_id_before_ack_status": 200,
+    "retry_same_client_msg_id_after_ack_status": 200,
+    "expect_queued_after_ack_retry": 0,
+    "failed_send_leaves_no_dedupe": true,
+    "cleanup_after_dedupe_ttl_allows_reuse": true
+  },
+  "revoke_and_unpair": [
+    {
+      "name": "revoke_sender_purges_rows_blocks_caller_notifies_peer",
+      "action": "revoke",
+      "target": "S",
+      "peer": "R",
+      "target_list_status_after": 401,
+      "peer_control_type": "peer_revoked",
+      "peer_queued_blobs_after": 0,
+      "send_after_from_target_status": 401,
+      "send_after_to_target_status": 403
+    },
+    {
+      "name": "unpair_disables_route_purges_rows_notifies_both",
+      "action": "unpair",
+      "sender": "S",
+      "receiver": "R",
+      "sender_list_status_after": 200,
+      "receiver_list_status_after": 200,
+      "control_type": "peer_revoked",
+      "queued_blobs_after": 0,
+      "send_after_status": 403
+    }
+  ]
+}
