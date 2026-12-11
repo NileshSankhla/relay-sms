@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  jvm-core-and-vectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: '9.8.2'
+          dependency-graph: disabled
+      - name: Run jvm-core tests
+        run: gradle --no-daemon --dependency-verification=strict --console=plain :jvm-core:test
+      - name: Verify reference crypto vectors against libsodium
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsodium-dev
+          python3 tools/reference_vectors.py
+
+  backend-relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install backend test dependencies and run Node tests
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+
+  admin-panel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - name: Typecheck, build, and test Admin Panel
+        run: |
+          npm --prefix admin ci --ignore-scripts --no-audit --no-fund
+          npm --prefix admin run typecheck
+          npm --prefix admin run build
+          npm --prefix admin test
+
+  android-apps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: '9.8.2'
+          dependency-graph: disabled
+      - name: Install Android SDK 36 & 37.2 components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.2" "build-tools;36.0.0"
+      - name: Build Debug & Release APKs and run Lint
+        run: |
+          gradle --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
+            :sender:assembleDebug :receiver:assembleDebug \
+            :sender:assembleRelease :receiver:assembleRelease \
+            :receiver:lintDebug :receiver:lintRelease :sender:lintVitalRelease
+      - name: Verify merged release manifest isolation
+        run: |
+          python3 tools/check_merged_manifests.py
+          python3 tools/check_merged_manifests.py --self-test

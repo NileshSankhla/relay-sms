@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an improvement consistent with consent-only, receiver-gated OTP relay invariants
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary and use case
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent_invariants
+    attributes:
+      label: Safety & consent alignment
+      options:
+        - label: Preserves explicit in-person pairing and receiver-signed time-limited windows
+          required: true
+        - label: Does not weaken end-to-end sealing, Keystore separation, or no-SMS isolation on receiver
+          required: true

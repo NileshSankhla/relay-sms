@@ -35,7 +35,7 @@ local.properties
 build/
 dist/
 admin/dist/
-docs/site/
+_site/
 .gradle/
 node_modules/
 admin/node_modules/

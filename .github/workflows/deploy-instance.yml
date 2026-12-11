@@ -1,0 +1,147 @@
+name: Deploy Instance
+
+on:
+  workflow_dispatch:
+    inputs:
+      admin_origin:
+        description: "Exact HTTPS origin for your Admin Panel (e.g. https://<username>.github.io)"
+        required: true
+        type: string
+      admin_email:
+        description: "Admin email created in Supabase Auth Dashboard (used only for relay_private.admins allowlist)"
+        required: true
+        type: string
+      dry_run:
+        description: "Non-destructive check against existing project (no DB writes or secret overwrites)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: '3.5.0'
+
+      - name: Validate inputs and project secrets
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          ADMIN_ORIGIN_INPUT: ${{ inputs.admin_origin }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          python3 - <<'PY'
+          import os, re, urllib.parse
+          ref = os.environ.get("SUPABASE_PROJECT_REF", "").strip()
+          token = os.environ.get("SUPABASE_ACCESS_TOKEN", "").strip()
+          origin_raw = os.environ.get("ADMIN_ORIGIN_INPUT", "").strip()
+          dry = os.environ.get("DRY_RUN", "false").lower() == "true"
+          assert re.fullmatch(r"[a-z0-9]{20}", ref), "SUPABASE_PROJECT_REF must be a 20-char ref"
+          assert len(token) >= 20, "Missing SUPABASE_ACCESS_TOKEN"
+          if not dry:
+              assert len(os.environ.get("SUPABASE_DB_PASSWORD", "")) >= 1, "Missing SUPABASE_DB_PASSWORD"
+          u = urllib.parse.urlparse(origin_raw)
+          assert u.scheme == "https" and u.netloc and not u.path.strip("/") and not u.query and not u.fragment, (
+              "admin_origin must be an exact HTTPS origin with no path/query/fragment"
+          )
+          print(f"Validated target ref={ref} admin_origin={u.scheme}://{u.netloc} dry_run={dry}")
+          PY
+
+      - name: Dry-run verification against existing Supabase project (read-only)
+        if: inputs.dry_run
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          set -eu
+          node --check backend/supabase/functions/relay/handler.mjs
+          echo "Local migrations:"
+          ls -1 backend/supabase/migrations/*.sql
+          echo "Remote Edge functions (names only):"
+          supabase functions list --workdir backend --remote="$SUPABASE_PROJECT_REF" --output json \
+            | python3 -c 'import sys,json; print([f.get("slug") for f in json.load(sys.stdin)])'
+          echo "Remote secret names only:"
+          supabase secrets list --workdir backend --remote="$SUPABASE_PROJECT_REF" --output json \
+            | python3 -c 'import sys,json; print(sorted([s.get("name") for s in json.load(sys.stdin)]))'
+          echo "Remote applied migrations (versions only):"
+          curl -fsS -X POST "https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/database/query" \
+            -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d '{"query":"select version from supabase_migrations.schema_migrations order by version;"}' \
+            | python3 -c 'import sys,json; print([r.get("version") for r in json.load(sys.stdin)])'
+          echo "Dry-run migration plan (--dry-run):"
+          if [ -n "${{ secrets.SUPABASE_DB_PASSWORD }}" ]; then
+            supabase db push --workdir backend --remote="$SUPABASE_PROJECT_REF" --password="${{ secrets.SUPABASE_DB_PASSWORD }}" --dry-run --yes || true
+          else
+            echo "Skipped CLI db push --dry-run (SUPABASE_DB_PASSWORD not provided; Management API verified migrations above)."
+          fi
+          curl -fsS "https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/relay/health" | grep -q '"ok":true'
+          echo "Remote /health responded ok=true for ref=$SUPABASE_PROJECT_REF"
+
+      - name: Apply migrations, deploy relay function, set secrets, and allowlist admin
+        if: ${{ !inputs.dry_run }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          FCM_SA_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
+          ADMIN_ORIGIN_INPUT: ${{ inputs.admin_origin }}
+          ADMIN_EMAIL_INPUT: ${{ inputs.admin_email }}
+        run: |
+          set -eu
+          supabase link --workdir backend --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD" --yes
+          supabase db push --workdir backend --linked --yes
+          supabase secrets set "ADMIN_ORIGIN=${ADMIN_ORIGIN_INPUT%/}" --workdir backend --remote="$SUPABASE_PROJECT_REF" --yes
+          if [ -n "${FCM_SA_JSON:-}" ]; then
+            ENV_TMP="$(mktemp)"
+            chmod 600 "$ENV_TMP"
+            trap 'rm -f "$ENV_TMP"' EXIT
+            python3 - <<'PY' "$ENV_TMP"
+          import json, os, sys
+          sa = json.loads(os.environ["FCM_SA_JSON"])
+          with open(sys.argv[1], "w", encoding="utf-8") as fh:
+              fh.write(f"FCM_PROJECT_ID={sa['project_id']}\n")
+              fh.write(f"FCM_CLIENT_EMAIL={sa['client_email']}\n")
+              pk = sa["private_key"].replace("\n", "\\n")
+              fh.write(f'FCM_PRIVATE_KEY="{pk}"\n')
+          print(f"Prepared FCM secrets for project_id={sa['project_id']}")
+          PY
+            supabase secrets set --env-file "$ENV_TMP" --workdir backend --remote="$SUPABASE_PROJECT_REF" --yes
+          fi
+          supabase functions deploy relay --workdir backend --remote="$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api --yes
+          python3 - <<'PY'
+          import json, os, urllib.request
+          ref = os.environ["SUPABASE_PROJECT_REF"].strip()
+          tok = os.environ["SUPABASE_ACCESS_TOKEN"].strip()
+          email = os.environ["ADMIN_EMAIL_INPUT"].strip().lower()
+          safe_lit = "'" + email.replace("'", "''") + "'"
+          sql = (
+              "WITH target AS (SELECT id FROM auth.users WHERE lower(email) = " + safe_lit + " LIMIT 1), "
+              "ins AS (INSERT INTO relay_private.admins (user_id) SELECT id FROM target ON CONFLICT DO NOTHING RETURNING 1) "
+              "SELECT (SELECT count(*) FROM target)::int AS matched, (SELECT count(*) FROM ins)::int AS inserted;"
+          )
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{ref}/database/query",
+              data=json.dumps({"query": sql}).encode("utf-8"),
+              headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              rows = json.loads(resp.read().decode("utf-8"))
+          print("Admin allowlist result:", rows)
+          if not rows or rows[0].get("matched", 0) == 0:
+              print("NOTE: No matching auth.users row yet. Create the admin user in Supabase Auth Dashboard and re-run Deploy Instance.")
+          PY
