@@ -33,6 +33,9 @@ class App : FossifyApp() {
         ensureBackgroundThread {
             rescheduleAllScheduledMessages()
         }
+        runCatching {
+            `in`.relaysms.v2.sender.RelaySenderRuntime.initializeApp(this)
+        }
     }
 
     private val contactsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {

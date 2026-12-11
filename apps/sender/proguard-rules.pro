@@ -44,3 +44,10 @@
 -keepclassmembers,allowobfuscation class ezvcard.parameter.* extends ezvcard.parameter.MediaTypeParameter {
     <init>(java.lang.String, java.lang.String, java.lang.String);
 }
+
+# Consumer rules from :android-core preserve JNA and Lazysodium bindings.
+-keep class in.relaysms.v2.sender.** { *; }
+
+# org.fossify:commons Reprint references legacy API-23 FingerprintManager (removed in compileSdk 37);
+# sender runs exclusively on minSdk 34+ where BiometricPrompt / standard APIs apply.
+-dontwarn android.hardware.fingerprint.**

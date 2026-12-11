@@ -13,7 +13,6 @@ import android.text.TextUtils
 import androidx.appcompat.content.res.AppCompatResources
 import org.fossify.commons.dialogs.PermissionRequiredDialog
 import org.fossify.commons.extensions.adjustAlpha
-import org.fossify.commons.extensions.appLaunched
 import org.fossify.commons.extensions.appLockManager
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.areSystemAnimationsEnabled
@@ -21,8 +20,6 @@ import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beGoneIf
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
-import org.fossify.commons.extensions.checkAppSideloading
-import org.fossify.commons.extensions.checkWhatsNew
 import org.fossify.commons.extensions.convertToBitmap
 import org.fossify.commons.extensions.fadeIn
 import org.fossify.commons.extensions.formatDateOrTime
@@ -47,8 +44,6 @@ import org.fossify.commons.helpers.PERMISSION_SEND_SMS
 import org.fossify.commons.helpers.SHORT_ANIMATION_DURATION
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isQPlus
-import org.fossify.commons.models.FAQItem
-import org.fossify.commons.models.Release
 import org.fossify.messages.BuildConfig
 import org.fossify.messages.R
 import org.fossify.messages.adapters.ConversationsAdapter
@@ -83,6 +78,8 @@ class MainActivity : SimpleActivity() {
     private var storedFontSize = 0
     private var lastSearchedText = ""
     private var bus: EventBus? = null
+    private var pendingPostSetupLoad = false
+    private var loadedMessagesOnce = false
 
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
@@ -90,19 +87,20 @@ class MainActivity : SimpleActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
-        appLaunched(BuildConfig.APPLICATION_ID)
         setupOptionsMenu()
         refreshMenuItems()
 
         setupEdgeToEdge(padBottomImeAndSystem = listOf(binding.conversationsList))
 
         checkAndDeleteOldRecycleBinMessages()
-        clearAllMessagesIfNeeded {
-            loadMessages()
-        }
-
-        if (checkAppSideloading()) {
-            return
+        if (!`in`.relaysms.v2.sender.RelayForwardingSettings(this).isSetupWizardCompleted()) {
+            pendingPostSetupLoad = true
+            startActivity(Intent(this, `in`.relaysms.v2.sender.RelaySetupWizardActivity::class.java))
+        } else {
+            clearAllMessagesIfNeeded {
+                loadedMessagesOnce = true
+                loadMessages()
+            }
         }
     }
 
@@ -110,6 +108,14 @@ class MainActivity : SimpleActivity() {
         super.onResume()
         updateMenuColors()
         refreshMenuItems()
+        refreshRelayWindowBanner()
+        if (pendingPostSetupLoad && !loadedMessagesOnce) {
+            pendingPostSetupLoad = false
+            clearAllMessagesIfNeeded {
+                loadedMessagesOnce = true
+                loadMessages()
+            }
+        }
 
         getOrCreateConversationsAdapter().apply {
             if (storedTextColor != getProperTextColor()) {
@@ -177,6 +183,18 @@ class MainActivity : SimpleActivity() {
 
         binding.mainMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
+                R.id.relay_forwarding -> startActivity(
+                    Intent(applicationContext, `in`.relaysms.v2.sender.RelayForwardingActivity::class.java)
+                )
+                R.id.relay_pair -> startActivity(
+                    Intent(applicationContext, `in`.relaysms.v2.sender.RelayPairActivity::class.java)
+                )
+                R.id.relay_status -> startActivity(
+                    Intent(applicationContext, `in`.relaysms.v2.sender.RelayStatusActivity::class.java)
+                )
+                R.id.relay_setup_wizard -> startActivity(
+                    Intent(applicationContext, `in`.relaysms.v2.sender.RelaySetupWizardActivity::class.java)
+                )
                 R.id.show_recycle_bin -> launchRecycleBin()
                 R.id.show_archived -> launchArchivedConversations()
                 R.id.settings -> launchSettings()
@@ -274,7 +292,6 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun initMessenger() {
-        checkWhatsNewDialog()
         storeStateVariables()
         getCachedConversations()
         binding.noConversationsPlaceholder2.setOnClickListener {
@@ -627,59 +644,24 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun launchAbout() {
-        val licenses = LICENSE_EVENT_BUS or LICENSE_SMS_MMS or LICENSE_INDICATOR_FAST_SCROLL
+        hideKeyboard()
+        startActivity(Intent(applicationContext, `in`.relaysms.v2.sender.RelayAboutActivity::class.java))
+    }
 
-        val faqItems = arrayListOf(
-            FAQItem(
-                title = R.string.faq_2_title,
-                text = R.string.faq_2_text
-            ),
-            FAQItem(
-                title = R.string.faq_3_title,
-                text = R.string.faq_3_text
-            ),
-            FAQItem(
-                title = R.string.faq_4_title,
-                text = R.string.faq_4_text
-            ),
-            FAQItem(
-                title = org.fossify.commons.R.string.faq_9_title_commons,
-                text = org.fossify.commons.R.string.faq_9_text_commons
-            )
-        )
-
-        if (resources.getBoolean(org.fossify.commons.R.bool.is_google_play_build)) {
-            faqItems.add(
-                FAQItem(
-                    title = org.fossify.commons.R.string.faq_2_title_commons,
-                    text = org.fossify.commons.R.string.faq_2_text_commons
-                )
-            )
-            faqItems.add(
-                FAQItem(
-                    title = org.fossify.commons.R.string.faq_6_title_commons,
-                    text = org.fossify.commons.R.string.faq_6_text_commons
-                )
-            )
+    private fun refreshRelayWindowBanner() {
+        val openCount = runCatching {
+            `in`.relaysms.v2.sender.RelaySenderRuntime
+                .getInstance(applicationContext)
+                .statusSnapshot().activeWindowsCount
+        }.getOrDefault(0)
+        binding.relayWindowBanner.beVisibleIf(openCount > 0)
+        binding.relayWindowBanner.setOnClickListener {
+            startActivity(Intent(applicationContext, `in`.relaysms.v2.sender.RelayForwardingActivity::class.java))
         }
-
-        startAboutActivity(
-            appNameId = R.string.app_name,
-            licenseMask = licenses,
-            versionName = BuildConfig.VERSION_NAME,
-            faqItems = faqItems,
-            showFAQBeforeMail = true
-        )
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun refreshConversations(@Suppress("unused") event: Events.RefreshConversations) {
         initMessenger()
-    }
-
-    private fun checkWhatsNewDialog() {
-        arrayListOf<Release>().apply {
-            checkWhatsNew(this, BuildConfig.VERSION_CODE)
-        }
     }
 }

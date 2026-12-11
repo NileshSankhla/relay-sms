@@ -4,6 +4,26 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="AppCompatResource,AlwaysShowAction">
     <item
+        android:id="@+id/relay_forwarding"
+        android:showAsAction="never"
+        android:title="@string/relay_menu_forwarding"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/relay_pair"
+        android:showAsAction="never"
+        android:title="@string/relay_menu_pair"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/relay_status"
+        android:showAsAction="never"
+        android:title="@string/relay_menu_status"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/relay_setup_wizard"
+        android:showAsAction="never"
+        android:title="@string/relay_menu_setup_wizard"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/show_recycle_bin"
         android:showAsAction="never"
         android:title="@string/show_the_recycle_bin"

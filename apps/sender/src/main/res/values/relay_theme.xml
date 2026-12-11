@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="color_primary">#1565C0</color>
+    <color name="color_primary_dark">#0D47A1</color>
+    <color name="color_accent">#1565C0</color>
+    <color name="default_primary_color">#1565C0</color>
+    <color name="default_accent_color">#1565C0</color>
+    <color name="default_app_icon_color">#1565C0</color>
+    <color name="relay_banner_bg">#E3F2FD</color>
+    <color name="relay_banner_text">#0D47A1</color>
+</resources>

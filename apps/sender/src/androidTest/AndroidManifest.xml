@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- Test-only multi-process probe; caller UID verified on every Binder transaction against sender APK. -->
+        <service
+            android:name="in.relaysms.v2.sender.KeyWrapProbeService"
+            android:exported="true"
+            android:process=":keywrap_probe"
+            tools:ignore="ExportedService" />
+    </application>
+</manifest>

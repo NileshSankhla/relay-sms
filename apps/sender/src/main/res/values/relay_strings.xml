@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Menu & Main Banner -->
+    <string name="relay_menu_forwarding">Relay Forwarding</string>
+    <string name="relay_menu_pair">Pair Receiver</string>
+    <string name="relay_menu_status">Relay Status</string>
+    <string name="relay_menu_setup_wizard">Relay Setup Wizard</string>
+    <string name="relay_section_title">Relay SMS Forwarding</string>
+    <string name="relay_window_banner_active">Relay window active — every incoming SMS appears on your paired receiver. Tap to manage.</string>
+    <string name="relay_window_banner_paused_cap">Relay forwarding paused (%1$s). Tap to review status.</string>
+
+    <!-- Common -->
+    <string name="relay_back">Back</string>
+    <string name="relay_cancel">Cancel</string>
+    <string name="relay_close">Close</string>
+    <string name="relay_next">Next</string>
+    <string name="relay_done">Done</string>
+    <string name="relay_skip_for_now">Skip for now</string>
+    <string name="relay_yes">Yes</string>
+    <string name="relay_no">No</string>
+    <string name="relay_unknown">Unknown</string>
+    <string name="relay_none">None</string>
+
+    <!-- Setup Wizard -->
+    <string name="relay_wizard_title">Relay SMS Setup</string>
+    <string name="relay_wizard_step_counter">Step %1$d of 5</string>
+    <string name="relay_wizard_step1_title">Welcome to Relay SMS</string>
+    <string name="relay_wizard_step1_body">Relay SMS works as your normal SMS and MMS app. When you turn forwarding on AND a paired receiver opens a timed window, every incoming SMS is end-to-end encrypted and relayed to that receiver.</string>
+    <string name="relay_wizard_step1_safe">Local storage and ordinary texting continue normally even when the relay is offline.</string>
+    <string name="relay_wizard_step2_title">Step 2: Turn Off RCS Chats First</string>
+    <string name="relay_wizard_step2_body">Before switching default SMS apps, you must turn off RCS chats in Google Messages so incoming codes arrive as standard SMS instead of encrypted RCS chats that only Google Messages receives.</string>
+    <string name="relay_wizard_step2_steps">How to turn RCS off:\n1. Open Google Messages.\n2. Tap your profile icon -> Messages settings -> RCS chats.\n3. Switch "Turn on RCS chats" OFF.</string>
+    <string name="relay_wizard_step2_rollback_title">How to switch back anytime</string>
+    <string name="relay_wizard_step2_rollback_body">Open Android Settings -> Apps -> Default apps -> SMS app and choose your previous messaging app. Every message received while using Relay SMS is saved in Android\'s standard SMS database and stays visible in your old app.</string>
+    <string name="relay_wizard_step2_checkbox">I have turned OFF RCS chats in Google Messages</string>
+    <string name="relay_wizard_step3_title">Step 3: Set Default SMS App</string>
+    <string name="relay_wizard_step3_body">Android only delivers carrier incoming SMS to the active default SMS app. Set Relay SMS as default SMS app and allow Notifications &amp; Phone State (for SIM labels).</string>
+    <string name="relay_wizard_role_held">Default SMS Role: HELD</string>
+    <string name="relay_wizard_role_missing">Default SMS Role: NOT SET</string>
+    <string name="relay_wizard_set_default_sms">Set Relay SMS as Default SMS App</string>
+    <string name="relay_wizard_grant_notifications">Allow Notifications</string>
+    <string name="relay_wizard_grant_phone_state">Allow Dual-SIM Info</string>
+    <string name="relay_wizard_step4_title">Step 4: Connect Instance &amp; Enroll</string>
+    <string name="relay_wizard_step4_enrolled">Enrolled ID: %1$s (Keystore backing: %2$s)</string>
+    <string name="relay_wizard_scan_setup_qr">Scan Setup QR</string>
+    <string name="relay_wizard_stop_scan">Close QR Scanner</string>
+    <string name="relay_wizard_setup_scan_hint">Point camera at the Setup QR displayed by the Admin Panel</string>
+    <string name="relay_wizard_paste_setup_label">Paste setup link or JSON (fallback)</string>
+    <string name="relay_wizard_apply_setup_btn">Apply Setup Link / JSON</string>
+    <string name="relay_wizard_setup_loaded_fmt">Loaded instance: %1$s</string>
+    <string name="relay_wizard_setup_wrong_role">This setup payload is for the Receiver app, not Sender.</string>
+    <string name="relay_wizard_setup_invalid">Invalid setup link, JSON, or instance configuration fields.</string>
+    <string name="relay_wizard_advanced_show">Show Instance &amp; Firebase Fields</string>
+    <string name="relay_wizard_advanced_hide">Hide Instance &amp; Firebase Fields</string>
+    <string name="relay_wizard_invite_label">Invite token (64 hex chars)</string>
+    <string name="relay_wizard_device_label">Phone name (e.g. Primary Phone)</string>
+    <string name="relay_wizard_url_label">Relay URL (HTTPS)</string>
+    <string name="relay_wizard_supabase_url_label">Supabase URL (HTTPS)</string>
+    <string name="relay_wizard_supabase_key_label">Supabase publishable key</string>
+    <string name="relay_wizard_fb_api_key_label">Firebase API key</string>
+    <string name="relay_wizard_fb_app_id_label">Firebase App ID (sender)</string>
+    <string name="relay_wizard_fb_sender_id_label">Firebase Sender ID</string>
+    <string name="relay_wizard_fb_project_id_label">Firebase Project ID</string>
+    <string name="relay_wizard_enroll_btn">Enroll Sender Phone</string>
+    <string name="relay_wizard_step5_title">Step 5: Pair &amp; Test</string>
+    <string name="relay_wizard_step5_body">Pair this sender phone in person with your receiver phone, then verify relay connectivity before finishing.</string>
+    <string name="relay_wizard_paired_count">Paired receivers: %1$d</string>
+    <string name="relay_wizard_open_pairing">Open QR Pairing</string>
+    <string name="relay_wizard_open_forwarding">Open Forwarding Controls</string>
+    <string name="relay_wizard_test_sync">Test Connection &amp; Sync</string>
+    <string name="relay_wizard_finish">Finish Setup</string>
+    <string name="relay_health_ok">Relay reachable (HTTP 200 OK)</string>
+    <string name="relay_health_fail">Relay unreachable or sync failed (%1$s)</string>
+
+    <!-- Forwarding Screen -->
+    <string name="relay_forwarding_title">Relay Forwarding</string>
+    <string name="relay_forwarding_banner_active">ACTIVE RECEIVER WINDOW: Every incoming SMS on this phone is being forwarded now.</string>
+    <string name="relay_forwarding_toggle_title">Enable SMS forwarding</string>
+    <string name="relay_forwarding_toggle_subtitle">Forwards ALL incoming SMS arriving after activation whenever a paired receiver opens a window. Zero content or contact filters apply.</string>
+    <string name="relay_forwarding_notice_title">Important Privacy Notice</string>
+    <string name="relay_forwarding_notice_body">While a paired receiver opens a window, EVERY incoming text message on this phone—including personal, bank, and family texts—will appear on that receiver phone. The receiver chooses when windows open. Existing messages already in your inbox will NOT be forwarded, and you can switch forwarding off here at any time.</string>
+    <string name="relay_forwarding_notice_confirm">I Understand, Turn On</string>
+    <string name="relay_sim_scope_title">SIM Card Scope</string>
+    <string name="relay_sim_all">All SIMs (Default)</string>
+    <string name="relay_sim_slot_label">SIM %1$d — %2$s (ID %3$d)</string>
+    <string name="relay_status_summary_title">Forwarding &amp; Outbox Status</string>
+    <string name="relay_sync_flush_btn">Sync Windows &amp; Flush Outbox</string>
+    <string name="relay_last_forwarded_fmt">Last forwarded: %1$s</string>
+    <string name="relay_never">Never</string>
+    <string name="relay_active_windows_fmt">Active open windows: %1$d</string>
+    <string name="relay_outbox_stats_fmt">Outbox queued: %1$d / 50 | Dropped at cap: %2$d | Perm failures: %3$d</string>
+    <string name="relay_pause_reason_fmt">Current state: %1$s</string>
+
+    <!-- Pairing Screen -->
+    <string name="relay_pair_title">Pair Receiver</string>
+    <string name="relay_pair_start_btn">Start Bilateral QR Pairing</string>
+    <string name="relay_pair_show_qr_title">1. Show this QR to the Receiver phone</string>
+    <string name="relay_pair_scan_reply_btn">2. Scan Receiver\'s Reply QR</string>
+    <string name="relay_pair_scanning_hint">Point camera at Receiver phone\'s reply QR code</string>
+    <string name="relay_pair_camera_permission_needed">Camera permission is needed to scan the receiver QR code.</string>
+    <string name="relay_pair_grant_camera">Grant Camera Permission</string>
+    <string name="relay_pair_compare_title">3. Compare Fingerprints In Person</string>
+    <string name="relay_pair_compare_hint">Verify that both screens show the exact same 6 words and digits before confirming.</string>
+    <string name="relay_pair_self_fp">This Sender Fingerprint</string>
+    <string name="relay_pair_peer_fp">Receiver (%1$s) Fingerprint</string>
+    <string name="relay_pair_confirm_btn">Fingerprints Match — Confirm</string>
+    <string name="relay_pair_awaiting_admin_title">Pairing Confirmed Locally</string>
+    <string name="relay_pair_awaiting_admin_body">Approve this route in the Relay Admin Panel before %1$s can open a forwarding window.</string>
+    <string name="relay_pair_retry_confirm">Retry Relay Confirmation</string>
+    <string name="relay_paired_list_title">Paired Receivers</string>
+    <string name="relay_paired_empty">No receivers paired yet.</string>
+    <string name="relay_unpair_btn">Unpair</string>
+    <string name="relay_unpair_confirm_title">Unpair %1$s?</string>
+    <string name="relay_unpair_confirm_body">This removes the local pin and immediately deletes any unsent outbox messages for this receiver.</string>
+
+    <!-- Status Screen -->
+    <string name="relay_status_title">Relay Diagnostics &amp; Status</string>
+    <string name="relay_status_enrolled">Enrolled</string>
+    <string name="relay_status_relay_reachable">Relay Reachable</string>
+    <string name="relay_status_credential_valid">Device Credential Valid</string>
+    <string name="relay_status_key_backing">Keystore Backing</string>
+    <string name="relay_status_push_token">FCM Push Token Registered</string>
+    <string name="relay_status_sms_role">Default SMS Role</string>
+    <string name="relay_status_auto_time">Automatic Network Time</string>
+    <string name="relay_status_hook_stats">Hook Attempts / Failures</string>
+    <string name="relay_status_last_error">Last Error Code</string>
+    <string name="relay_status_key_repair_title">Identity Key Missing or State Failed</string>
+    <string name="relay_status_key_repair_body">Your local Keystore key or sealed state cannot be verified (%1$s). Reset local sender state and re-enroll/re-pair in person with the Admin Panel.</string>
+    <string name="relay_status_reset_btn">Reset Local Identity &amp; Re-pair</string>
+    <string name="relay_status_reset_confirm_title">Reset Local Sender Identity?</string>
+    <string name="relay_status_reset_confirm_body">This clears local keys, pins, and outbox. You will need a fresh invite from the Admin Panel and an in-person re-pair.</string>
+
+    <!-- About Screen -->
+    <string name="relay_about_title">About Relay SMS</string>
+    <string name="relay_about_version_fmt">Version %1$s</string>
+    <string name="relay_about_license_heading">Open Source &amp; GPL-3.0 Attribution</string>
+    <string name="relay_about_license_body">Relay SMS is free software licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later), based on Fossify Messages (FossifyOrg/Messages v1.10.3, upstream commit 60f3557be0cb).\n\nRelay additions by Relay SMS v2: incoming SMS Telephony-to-Outbox hook, local forwarding controls, Keystore identity, bilateral QR pairing, data-only FCM sync, and this setup wizard. End-to-end sealed with libsodium; the relay never sees SMS bodies or phone numbers.</string>
+    <string name="relay_about_source_heading">Source Code &amp; Notices</string>
+    <string name="relay_about_source_body">Full source (https://github.com/NileshSankhla/relay-sms), LICENSE (GPL-3.0), NOTICE changelog, THREAT_MODEL.md, and self-hosting instructions are included in the Relay SMS repository.</string>
+
+    <!-- Pause Reasons -->
+    <string name="pause_none">Active (window open, ready to forward)</string>
+    <string name="pause_disabled">Paused: Forwarding switch is OFF</string>
+    <string name="pause_not_enrolled">Paused: Device is not enrolled yet</string>
+    <string name="pause_no_peer">Paused: No paired receiver</string>
+    <string name="pause_role_lost">Paused: Relay SMS is not the default SMS app</string>
+    <string name="pause_auto_time">Paused: Enable Automatic Date &amp; Time in Android Settings</string>
+    <string name="pause_clock_jump">Paused: Clock jump or reboot detected</string>
+    <string name="pause_key_missing">Paused: Identity key missing — re-pair required</string>
+    <string name="pause_state_corrupt">Paused: Storage rollback or corruption detected</string>
+    <string name="pause_outbox_cap">Paused: Outbox cap (50 unsent blobs) reached</string>
+    <string name="pause_relay_unreachable">Paused: Relay unreachable</string>
+    <string name="pause_relay_auth">Paused: Relay credential rejected or revoked (401/403)</string>
+    <string name="pause_no_window">Idle: Waiting for receiver to open a window</string>
+
+    <!-- Error Codes -->
+    <string name="err_none">No errors</string>
+    <string name="err_key_missing">Local Keystore key missing — re-pair required</string>
+    <string name="err_rollback">State corruption or rollback detected</string>
+    <string name="err_clock_auto">Automatic date &amp; time or SMS role check failed</string>
+    <string name="err_clock_jump">Clock jump detected</string>
+    <string name="err_invite">Invite must be 64 hexadecimal characters</string>
+    <string name="err_http_401">Device credential rejected or revoked (HTTP 401)</string>
+    <string name="err_http_403">Route or operation forbidden by relay (HTTP 403)</string>
+    <string name="err_http_429">Relay rate budget reached — retry shortly (HTTP 429)</string>
+    <string name="err_http_5xx">Relay server error (HTTP 5xx)</string>
+    <string name="err_network">Network error reaching relay</string>
+    <string name="err_qr_invalid">Invalid QR payload format</string>
+    <string name="err_qr_origin">QR relay origin does not match this sender</string>
+    <string name="err_qr_role">Scanned QR is not a receiver device</string>
+    <string name="err_qr_self">Scanned QR has the same device ID as this sender</string>
+    <string name="err_peer_retired">This receiver was permanently retired or revoked</string>
+    <string name="err_qr_stale">QR challenge mismatch or expired — restart pairing</string>
+    <string name="err_unknown">Unexpected internal error</string>
+</resources>

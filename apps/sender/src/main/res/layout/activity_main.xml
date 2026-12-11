@@ -29,11 +29,34 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
 
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/relay_window_banner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentTop="true"
+                    android:layout_marginStart="@dimen/activity_margin"
+                    android:layout_marginTop="@dimen/medium_margin"
+                    android:layout_marginEnd="@dimen/activity_margin"
+                    android:visibility="gone"
+                    app:cardBackgroundColor="@color/relay_banner_bg"
+                    app:cardCornerRadius="@dimen/medium_margin"
+                    app:strokeWidth="0dp">
+
+                    <TextView
+                        android:id="@+id/relay_window_banner_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:padding="@dimen/normal_margin"
+                        android:text="@string/relay_window_banner_active"
+                        android:textColor="@color/relay_banner_text"
+                        android:textStyle="bold" />
+                </com.google.android.material.card.MaterialCardView>
+
                 <com.google.android.material.progressindicator.LinearProgressIndicator
                     android:id="@+id/conversations_progress_bar"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_alignParentTop="true"
+                    android:layout_below="@+id/relay_window_banner"
                     android:indeterminate="true"
                     android:visibility="gone"
                     app:hideAnimationBehavior="outward"
@@ -72,7 +95,8 @@
                 <com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
                     android:id="@+id/conversations_fastscroller"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:layout_below="@+id/relay_window_banner">
 
                     <org.fossify.commons.views.MyRecyclerView
                         android:id="@+id/conversations_list"

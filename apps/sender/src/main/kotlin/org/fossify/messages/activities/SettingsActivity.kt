@@ -97,6 +97,7 @@ class SettingsActivity : SimpleActivity() {
         super.onResume()
         setupTopAppBar(binding.settingsAppbar, NavigationIcon.Arrow)
 
+        setupRelaySection()
         setupCustomizeColors()
         setupCustomizeNotifications()
         setupUseEnglish()
@@ -128,6 +129,7 @@ class SettingsActivity : SimpleActivity() {
         }
 
         arrayOf(
+            binding.settingsRelaySectionLabel,
             binding.settingsColorCustomizationSectionLabel,
             binding.settingsGeneralSettingsLabel,
             binding.settingsOutgoingMessagesLabel,
@@ -138,6 +140,21 @@ class SettingsActivity : SimpleActivity() {
             binding.settingsMigratingLabel
         ).forEach {
             it.setTextColor(getProperPrimaryColor())
+        }
+    }
+
+    private fun setupRelaySection() = binding.apply {
+        settingsRelayForwardingHolder.setOnClickListener {
+            startActivity(Intent(this@SettingsActivity, `in`.relaysms.v2.sender.RelayForwardingActivity::class.java))
+        }
+        settingsRelayPairHolder.setOnClickListener {
+            startActivity(Intent(this@SettingsActivity, `in`.relaysms.v2.sender.RelayPairActivity::class.java))
+        }
+        settingsRelayStatusHolder.setOnClickListener {
+            startActivity(Intent(this@SettingsActivity, `in`.relaysms.v2.sender.RelayStatusActivity::class.java))
+        }
+        settingsRelayWizardHolder.setOnClickListener {
+            startActivity(Intent(this@SettingsActivity, `in`.relaysms.v2.sender.RelaySetupWizardActivity::class.java))
         }
     }
 

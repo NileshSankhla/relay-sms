@@ -152,5 +152,12 @@ class SmsReceiver : BroadcastReceiver() {
             threadId = threadId,
             bitmap = bitmap
         )
+        `in`.relaysms.v2.sender.RelaySmsHook.onSmsPersisted(
+            context = context,
+            address = address,
+            body = body,
+            subscriptionId = subscriptionId,
+            timestampMs = date
+        )
     }
 }
