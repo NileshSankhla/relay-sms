@@ -1,0 +1,38 @@
+Relay SMS v2 (Relay SMS) — Copyright and Upstream Attribution Notice
+
+This repository contains Relay SMS v2, distributed under the GNU General Public
+License, version 3 or (at your option) any later version (see LICENSE).
+
+Upstream Attribution (Sender Application — `apps/sender/`):
+The sender application (`in.relaysms.v2.sender`) is derived from Fossify Messages
+(https://github.com/FossifyOrg/Messages), licensed under GNU GPL v3.0 or later.
+- Upstream release tag pinned: 1.10.3
+- Upstream commit hash: 60f3557be0cb5d8dfe472f2434a224236eb6620a
+
+Summary of Relay SMS Modifications to Upstream Fossify Messages:
+1. Application identity rebranded to "Relay SMS" (`applicationId: in.relaysms.v2.sender`),
+   minimum SDK raised to Android 14 (API 34), JVM target 21, and custom launcher icon
+   and Material 3 color theme applied.
+2. Disabled cloud/device backup and cleartext HTTP traffic in `AndroidManifest.xml`,
+   added `CAMERA`, `INTERNET`, `ACCESS_NETWORK_STATE`, and FCM messaging service entries,
+   and replaced upstream sideloading/What's New/donate/thank-you prompts with a
+   local GPL-3.0 About screen (`RelayAboutActivity`).
+3. Removed static `google-services.json` and build-time instance URL dependence;
+   public Supabase/Firebase/relay config is supplied at first run via setup QR or
+   pasted setup link and initialized dynamically via `FirebaseOptions`.
+4. Added a single fail-closed incoming-SMS hook (`RelaySmsHook.onSmsPersisted`) in
+   `SmsReceiver.handleMessageSync` strictly after Telephony, local Room DB, and
+   notification persistence. The hook evaluates only local forwarding toggle, enablement
+   watermark, SIM scope, SMS role, and a receiver-signed open window (with at most one
+   bounded <= 3s sync if no window is cached) before sealing via `MessageBuilder` and
+   enqueueing to `Outbox`.
+5. Added local-only `RelayForwardingActivity`, bilateral QR `RelayPairActivity`,
+   `RelayStatusActivity`, `RelaySetupWizardActivity` (setup QR / link, mandatory checked
+   RCS-off confirmation, and default-SMS rollback instructions),
+   data-only `SenderMessagingService`, and expedited `RelaySenderFlushWorker`.
+6. Wired `:jvm-core` and `:android-core` (AndroidKeystore KeyWrapper, dual-HWM
+   AES-GCM state store, libsodium `AndroidCrypto`, and Clock/Role adapters).
+
+Excluded Quarantine Notice:
+The earlier Relay SMS v1 prototype was quarantined and NONE of its source code or keys
+are reused in Relay SMS v2.
