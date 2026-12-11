@@ -18,8 +18,9 @@ The repository is intentionally **PRIVATE** until every gate below is verified b
 
 ## 3. Repository & Cloud Cleanliness Audit
 
-- [ ] Confirm `gitleaks git --redact=100 --log-opts="--all"` exits with `0` findings across the entire git history.
-- [ ] Confirm zero personal phone numbers, OTPs, personal emails (aside from git commit author metadata if desired), Supabase refs, Firebase IDs, or real user IDs exist anywhere in source, fixtures, docs, issues, or workflow logs.
+- [ ] Rewrite every commit author and committer identity to the GitHub noreply address by running `./tools/rewrite_authors.sh` locally, force-pushing `main` and updated tags, and confirming future commits use `225133032+NileshSankhla@users.noreply.github.com`.
+- [ ] Confirm `gitleaks git --redact=100 --log-opts="--all"` exits with `0` findings across the entire rewritten git history.
+- [ ] Confirm zero personal phone numbers, OTPs, personal emails, Supabase refs, Firebase IDs, or real user IDs exist anywhere in source, fixtures, docs, issues, commit metadata, or workflow logs.
 - [ ] Confirm GitHub Branch Protection (`main`), Private Vulnerability Reporting, Secret Scanning, and Push Protection are enabled.
 - [ ] Confirm production Supabase project has legacy `anon` & `service_role` keys disabled, sign-ups OFF, TOTP MFA enforced for admin, `ADMIN_ORIGIN` set strictly to the GitHub Pages origin, and release keystore backed up securely offline.
 

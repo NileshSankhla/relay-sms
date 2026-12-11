@@ -42,7 +42,8 @@ jobs:
           mkdir -p _site/admin _site/docs
           cp -R docs/site/* _site/
           cp -R admin/dist/* _site/admin/
-          cp docs/*.md _site/docs/
+          # Publish strictly user-facing documentation; omit internal design/audit notes
+          cp docs/SELF_HOST_GUIDE.md docs/PROTOCOL.md docs/API.md _site/docs/
           cp README.md THREAT_MODEL.md LIMITATIONS.md SECURITY.md _site/docs/
           touch _site/.nojekyll
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

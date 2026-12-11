@@ -10,6 +10,8 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+apply(from = rootProject.file("gradle/versioning.gradle.kts"))
+
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.isFile) keystorePropsFile.inputStream().use { load(it) }
@@ -44,8 +46,8 @@ android {
         applicationId = "in.relaysms.v2.sender"
         minSdk = 34
         targetSdk = 36
-        versionCode = 1
-        versionName = "2.0.0"
+        versionCode = project.extra["relayVersionCode"] as Int
+        versionName = project.extra["relayVersionName"] as String
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -91,6 +93,18 @@ android {
 
     if (providers.gradleProperty("r8Test").orNull == "true") {
         testBuildType = "r8Verify"
+    }
+
+    sourceSets {
+        // Test-only probe activities included strictly in debug/r8Verify, never in release.
+        getByName("debug") {
+            kotlin.directories.add("src/probe/kotlin")
+            manifest.srcFile("src/probe/AndroidManifest.xml")
+        }
+        getByName("r8Verify") {
+            kotlin.directories.add("src/probe/kotlin")
+            manifest.srcFile("src/probe/AndroidManifest.xml")
+        }
     }
 }
 

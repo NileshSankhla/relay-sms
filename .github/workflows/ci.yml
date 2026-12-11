@@ -41,6 +41,20 @@ jobs:
   backend-relay:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: relay_test
+          POSTGRES_PASSWORD: relay_test_pw
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relay_test -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,8 +64,15 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: package-lock.json
-      - name: Install backend test dependencies and run Node tests
+      - name: Install PostgreSQL 16 client and run Node tests (including concurrency races)
+        env:
+          RELAY_TEST_PGHOST: 127.0.0.1
+          RELAY_TEST_PGPORT: '5432'
+          RELAY_TEST_PGUSER: relay_test
+          RELAY_TEST_PGPASSWORD: relay_test_pw
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-client
           npm ci --ignore-scripts --no-audit --no-fund
           npm test
 

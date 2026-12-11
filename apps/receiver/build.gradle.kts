@@ -8,6 +8,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+apply(from = rootProject.file("gradle/versioning.gradle.kts"))
+
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.isFile) keystorePropsFile.inputStream().use { load(it) }
@@ -42,8 +44,8 @@ android {
         applicationId = "in.relaysms.v2.receiver"
         minSdk = 34
         targetSdk = 36
-        versionCode = 1
-        versionName = "2.0.0"
+        versionCode = project.extra["relayVersionCode"] as Int
+        versionName = project.extra["relayVersionName"] as String
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

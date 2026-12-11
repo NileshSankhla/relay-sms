@@ -66,6 +66,8 @@ jobs:
           } > "$GITHUB_WORKSPACE/keystore.properties"
 
       - name: Run verification suites before release packaging
+        env:
+          RELAYSMS_VERSION_TAG: ${{ github.ref_name }}
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm test
@@ -74,6 +76,7 @@ jobs:
           npm --prefix admin test
           python3 tools/reference_vectors.py
           gradle --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
+            -PRELAYSMS_VERSION_TAG="$RELAYSMS_VERSION_TAG" \
             :jvm-core:test :sender:assembleRelease :receiver:assembleRelease
           python3 tools/check_merged_manifests.py
           python3 tools/check_merged_manifests.py --self-test
