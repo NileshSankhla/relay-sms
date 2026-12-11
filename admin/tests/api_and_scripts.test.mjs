@@ -128,17 +128,36 @@ test('RelayAdminApi GoTrue auth, TOTP enroll/verify, and Relay Edge calls enforc
   assert(calls.some((c) => c.url.endsWith('/auth/v1/logout?scope=local')));
 });
 
-test('loadRuntimeConfig parses /config.json gracefully', async () => {
-  const cfg = await loadRuntimeConfig(async () =>
-    new Response(
+test('network errors identify the endpoint without exposing query strings or factor IDs', async () => {
+  const api = new RelayAdminApi(
+    () => ({ supabaseUrl: 'https://demo.supabase.co', publishableKey: 'sb_publishable_demo' }),
+    async () => {
+      throw new TypeError('Failed to fetch');
+    },
+  );
+
+  await assert.rejects(api.signInWithPassword('admin@example.com', 'test-password'), /Supabase Auth POST \/auth\/v1\/token/);
+  await assert.rejects(
+    api.challengeAndVerifyTotp('test-token', 'factor-id-123', '123456'),
+    /Supabase Auth POST \/auth\/v1\/factors\/\{id\}\/challenge/,
+  );
+  await assert.rejects(api.fetchRegistry('test-token'), /Relay POST \/functions\/v1\/relay\/v2\/admin\/registry/);
+});
+
+test('loadRuntimeConfig parses app-relative config.json', async () => {
+  let requestedUrl;
+  const cfg = await loadRuntimeConfig(async (url) => {
+    requestedUrl = String(url);
+    return new Response(
       JSON.stringify({
         configured: true,
         supabaseUrl: 'https://demo.supabase.co',
         publishableKey: 'sb_publishable_demo',
       }),
       { status: 200 },
-    ),
-  );
+    );
+  });
+  assert.equal(requestedUrl, './config.json');
   assert.deepEqual(cfg, {
     configured: true,
     supabaseUrl: 'https://demo.supabase.co',

@@ -28,7 +28,7 @@ export class ApiError extends Error {
 
 export async function loadRuntimeConfig(fetchImpl: FetchLike = fetch): Promise<ServerConfigPayload | null> {
   try {
-    const res = await fetchImpl('/config.json', { method: 'GET', cache: 'no-store' });
+    const res = await fetchImpl('./config.json', { method: 'GET', cache: 'no-store' });
     if (!res.ok) return null;
     const data = (await res.json()) as unknown;
     if (!data || typeof data !== 'object') return null;
@@ -95,7 +95,11 @@ export class RelayAdminApi {
       }
       res = await this.fetchImpl(`${cfg.supabaseUrl}/auth/v1${path}`, reqInit);
     } catch {
-      throw new ApiError(STRINGS.errors.network, 0);
+      const safePath = (path.split('?')[0] ?? path).replace(/(\/factors\/)[^/]+(?=\/|$)/g, '$1{id}');
+      throw new ApiError(
+        `${STRINGS.errors.network} (Supabase Auth ${opts.method ?? 'GET'} /auth/v1${safePath})`,
+        0,
+      );
     }
 
     let json: unknown = null;
@@ -131,7 +135,7 @@ export class RelayAdminApi {
         redirect: 'error',
       });
     } catch {
-      throw new ApiError(STRINGS.errors.network, 0);
+      throw new ApiError(`${STRINGS.errors.network} (Relay POST /functions/v1/relay${path})`, 0);
     }
 
     let json: unknown = null;

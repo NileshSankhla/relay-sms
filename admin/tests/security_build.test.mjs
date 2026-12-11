@@ -26,6 +26,7 @@ test('dist/index.html enforces strict CSP meta, zero inline script/style, and ex
   const html = readFileSync(path.join(distDir, 'index.html'), 'utf8');
   const appJs = readFileSync(path.join(distDir, 'app.js'));
   const appCss = readFileSync(path.join(distDir, 'app.css'));
+  const config = JSON.parse(readFileSync(path.join(distDir, 'config.json'), 'utf8'));
 
   const expectedJsSri = 'sha384-' + createHash('sha384').update(appJs).digest('base64');
   const expectedCssSri = 'sha384-' + createHash('sha384').update(appCss).digest('base64');
@@ -38,6 +39,7 @@ test('dist/index.html enforces strict CSP meta, zero inline script/style, and ex
     html.includes(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'">`),
   );
   assert(html.includes('<meta name="referrer" content="no-referrer">'));
+  assert.deepEqual(config, { configured: false });
   assert(
     html.includes(`<link rel="stylesheet" href="./app.css" integrity="${expectedCssSri}" crossorigin="anonymous">`),
   );
@@ -52,6 +54,7 @@ test('source and built dist contain zero unisolated Web Storage, cookies, unsafe
     path.join(distDir, 'index.html'),
     path.join(distDir, 'app.js'),
     path.join(distDir, 'app.css'),
+    path.join(distDir, 'config.json'),
   ];
 
   const alwaysForbidden = [

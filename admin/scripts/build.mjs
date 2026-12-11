@@ -72,6 +72,7 @@ export async function buildAdminDist() {
 
   const htmlOut = path.join(distDir, 'index.html');
   await writeFile(htmlOut, html, 'utf8');
+  await writeFile(path.join(distDir, 'config.json'), '{"configured":false}\n', 'utf8');
 
   // Self-verify built output
   assert(!html.includes("'unsafe-inline'"), 'CSP must never allow unsafe-inline');
