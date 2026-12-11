@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="in.relaysms.v2.receiver.BiometricProbeActivity"
+            android:exported="false" />
+        <activity
+            android:name="in.relaysms.v2.receiver.K1EnrollmentProbeActivity"
+            android:exported="true" />
+        <activity
+            android:name="in.relaysms.v2.receiver.T2HostedProbeActivity"
+            android:exported="true" />
+    </application>
+</manifest>

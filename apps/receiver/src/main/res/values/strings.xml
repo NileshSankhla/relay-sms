@@ -1,0 +1,158 @@
+<resources>
+    <string name="app_name">Relay SMS Receiver</string>
+
+    <!-- Notification channels & generic lock-screen-safe notifications -->
+    <string name="channel_window_name">Open Consent Windows</string>
+    <string name="channel_window_desc">Persistent indicator shown whenever a consent window is open to receive codes</string>
+    <string name="channel_code_name">Received Codes</string>
+    <string name="channel_code_desc">Generic alerts when a verification code arrives; no code text appears on lock screen</string>
+
+    <string name="notif_window_title">Consent window open</string>
+    <plurals name="notif_window_body">
+        <item quantity="one">%1$d sender window open • Tap to manage or Close</item>
+        <item quantity="other">%1$d sender windows open • Tap to manage or Close</item>
+    </plurals>
+    <string name="notif_window_close_action">Close all now</string>
+    <string name="notif_code_title">Verification code ready</string>
+    <string name="notif_code_body">Open Relay SMS Receiver to view and copy your code</string>
+
+    <!-- Biometric Gate & Option B Prompts -->
+    <string name="biometric_blocked_title">Strong Biometric Required</string>
+    <string name="biometric_blocked_body">Relay SMS Receiver requires a strong biometric lock (Class 3 fingerprint or face unlock) backed by hardware Keystore. PIN/pattern fallback is intentionally disabled. Enroll a strong biometric in Android Settings, then tap Retry Check.</string>
+    <string name="biometric_retry_check">Retry Check</string>
+
+    <string name="prompt_enroll_title">Protect Receiver Signing Key</string>
+    <string name="prompt_enroll_subtitle">Confirm with strong biometric to bind your signing key in hardware Keystore</string>
+    <string name="prompt_open_window_title">Authorize Consent Window</string>
+    <string name="prompt_open_window_subtitle">Confirm with strong biometric to sign this time-limited window grant</string>
+    <string name="prompt_signed_close_title">Send Signed Close</string>
+    <string name="prompt_signed_close_subtitle">Local window is already closed; confirm to also sign the sender close notice</string>
+    <string name="prompt_cancel">Cancel</string>
+
+    <!-- Enrollment (R1 + Part A runtime config) -->
+    <string name="enroll_title">Set Up Receiver</string>
+    <string name="enroll_subtitle">Scan the Setup QR from your Admin Panel (or paste a setup link), name this phone, and bind keys to hardware Keystore.</string>
+    <string name="enroll_scan_setup_qr">Scan Setup QR</string>
+    <string name="enroll_stop_scan">Close QR Scanner</string>
+    <string name="enroll_setup_scan_hint">Point the camera at the Setup QR code shown in your Admin Panel</string>
+    <string name="enroll_paste_link_label">Paste setup link or JSON (fallback)</string>
+    <string name="enroll_apply_link">Apply Link / JSON</string>
+    <string name="enroll_setup_loaded">Setup loaded for project \"%1$s\" (%2$s)</string>
+    <string name="enroll_advanced_show">Show Instance &amp; Firebase Fields</string>
+    <string name="enroll_advanced_hide">Hide Instance &amp; Firebase Fields</string>
+    <string name="enroll_relay_url_label">Relay URL</string>
+    <string name="enroll_supabase_url_label">Supabase URL</string>
+    <string name="enroll_supabase_key_label">Supabase publishable key</string>
+    <string name="enroll_firebase_api_key_label">Firebase API key</string>
+    <string name="enroll_firebase_app_id_label">Firebase App ID (receiver)</string>
+    <string name="enroll_firebase_sender_id_label">Firebase Sender ID</string>
+    <string name="enroll_firebase_project_id_label">Firebase Project ID</string>
+    <string name="enroll_setup_err_wrong_role">This setup payload is for the Sender app, not Receiver.</string>
+    <string name="enroll_setup_err_invalid">Invalid setup link, JSON, or instance configuration fields.</string>
+    <string name="enroll_invite_label">One-time invite code (64 hex chars)</string>
+    <string name="enroll_label_label">Device name (1–32 chars)</string>
+    <string name="enroll_submit">Enroll &amp; Create Keys</string>
+    <string name="enroll_working">Enrolling and binding Keystore keys…</string>
+
+    <!-- Invalidated Key / Missing Key / Rollback Screen (R1 / T3) -->
+    <string name="invalidated_title">In-Person Re-Pair Required</string>
+    <string name="invalidated_body">Your Android Keystore receiver signing key was permanently invalidated (for example, a new fingerprint or biometric was added) or is missing. Relay SMS wiped nothing automatically so existing audit records remain intact. Re-pair in person after resetting local receiver state.</string>
+    <string name="rollback_title">Tamper or State Rollback Detected</string>
+    <string name="rollback_body">Local encrypted state failed integrity or monotonic counter verification. Relay SMS failed closed and wiped nothing automatically. Close any active window below, then reset and re-pair in person.</string>
+    <string name="emergency_close_all">Close Open Windows Locally (%1$d)</string>
+    <string name="reset_repair_button">Erase Local State &amp; Start Re-Pair</string>
+    <string name="reset_confirm_title">Confirm Erase &amp; Re-Pair</string>
+    <string name="reset_confirm_body">This erases this device\'s local credential, pinned senders, and ledger so you can enroll a new invite and re-pair in person. Continue?</string>
+    <string name="reset_confirm_ok">Erase &amp; Re-Pair</string>
+
+    <!-- Top Navigation Tabs -->
+    <string name="tab_consent">Consent</string>
+    <string name="tab_code">Code</string>
+    <string name="tab_pair">Pair</string>
+    <string name="tab_status">Status</string>
+    <string name="action_sync_now">Sync now</string>
+    <string name="action_allow_notifications">Allow notifications</string>
+
+    <!-- Pairing Screen (R2) -->
+    <string name="pair_title">Paired Senders</string>
+    <string name="pair_scan_sender_qr">Scan Sender QR</string>
+    <string name="pair_none">No paired senders yet. Meet in person with the sender phone and scan its QR code.</string>
+    <string name="pair_camera_rationale">Camera permission is needed to scan the sender\'s pairing QR code.</string>
+    <string name="pair_grant_camera">Allow Camera</string>
+    <string name="pair_scanning_hint">Point the camera at the sender\'s Relay v2 QR code</string>
+    <string name="pair_compare_title">Verify In Person</string>
+    <string name="pair_compare_instruction">Have the sender scan your QR code below, then read both safety codes aloud together and confirm they match word for word.</string>
+    <string name="pair_self_fp_label">Your safety code</string>
+    <string name="pair_peer_fp_label">Sender \"%1$s\" safety code</string>
+    <string name="pair_confirm_match">Fingerprints Match — Confirm</string>
+    <string name="pair_awaiting_admin">Paired and confirmed for \"%1$s\". Wait for the owner to approve this route on the relay before opening windows.</string>
+    <string name="pair_done">Done</string>
+    <string name="pair_cancel">Cancel</string>
+    <string name="pair_unpair">Unpair</string>
+    <string name="pair_unpair_confirm_title">Unpair \"%1$s\"?</string>
+    <string name="pair_unpair_confirm_body">Locally removes \"%1$s\" and closes any open consent window for it.</string>
+    <string name="pair_fp_prefix">Fingerprint: %1$s</string>
+
+    <!-- Consent Screen (R3) -->
+    <string name="consent_title">Receive Windows</string>
+    <string name="consent_no_peers">Pair with at least one sender on the Pair tab before opening a receive window.</string>
+    <string name="consent_status_open">Window OPEN (%1$02d:%2$02d)</string>
+    <string name="consent_status_closed">Window CLOSED (messages blocked)</string>
+    <string name="consent_ack_yes">Sender confirmed receipt of grant</string>
+    <string name="consent_ack_no">Waiting for sender receipt acknowledgment…</string>
+    <string name="consent_session_left">30-minute session cap remaining: %1$02d:%2$02d</string>
+    <string name="consent_duration_5">5 min</string>
+    <string name="consent_duration_10">10 min</string>
+    <string name="consent_duration_15">15 min</string>
+    <string name="consent_extend_prefix">Extend +%1$d min</string>
+    <string name="consent_close_button">CLOSE WINDOW NOW</string>
+
+    <!-- Code Display Screen (R4) -->
+    <string name="code_title">Verification Code</string>
+    <string name="code_empty">No verification code currently in memory. Codes are never saved to history and clear automatically 45 seconds after viewing.</string>
+    <string name="code_from_sender">From: %1$s (%2$s)</string>
+    <string name="code_received_time">Sent time: %1$s</string>
+    <string name="code_clearing_in">Auto-clearing in %1$ds</string>
+    <string name="code_copy">Copy Code</string>
+    <string name="code_copied_toast">Copied as sensitive clip (auto-clears here)</string>
+    <string name="code_clear_now">Clear Now</string>
+
+    <!-- Status Screen (R5) -->
+    <string name="status_title">Receiver Status</string>
+    <string name="status_relay_label">Relay reachable</string>
+    <string name="status_cred_label">Credential valid</string>
+    <string name="status_backing_label">Keystore backing</string>
+    <string name="status_push_label">FCM push token registered</string>
+    <string name="status_windows_label">Open consent windows</string>
+    <string name="status_wakes_label">FCM wakes processed</string>
+    <string name="status_last_error_label">Last error</string>
+    <string name="status_yes">Yes</string>
+    <string name="status_no">No</string>
+    <string name="status_unknown">Not checked yet</string>
+    <string name="status_check_relay">Check Relay Health</string>
+
+    <!-- ReceiverErrorCode Mappings -->
+    <string name="err_none">None</string>
+    <string name="err_biometric_unavailable">Strong biometric authentication is unavailable on this device.</string>
+    <string name="err_biometric_cancelled">Biometric prompt was cancelled.</string>
+    <string name="err_key_invalidated">Signing key was invalidated by biometric enrollment; re-pair in person.</string>
+    <string name="err_key_missing">Hardware Keystore wrapping key is missing.</string>
+    <string name="err_rollback">Encrypted state failed integrity or rollback check.</string>
+    <string name="err_auth_required">Biometric confirmation is required to unlock signing.</string>
+    <string name="err_clock_auto">Enable automatic network time in Android Settings to continue.</string>
+    <string name="err_clock_jump">Clock jump exceeded safety tolerance; open windows closed.</string>
+    <string name="err_invite_format">Invite must be 64 lowercase/uppercase hex characters.</string>
+    <string name="err_http_401">Relay rejected device credential (401 — check enrollment or revocation).</string>
+    <string name="err_http_403">Relay refused operation (403 — invite used, wrong state, or revoked).</string>
+    <string name="err_http_429">Relay rate budget reached (429 — wait and retry).</string>
+    <string name="err_http_5xx">Relay service error (5xx).</string>
+    <string name="err_network_io">Relay unreachable over network.</string>
+    <string name="err_qr_invalid">QR code is invalid or malformed Relay v2 payload.</string>
+    <string name="err_qr_origin">QR relay origin does not match this receiver\'s relay.</string>
+    <string name="err_qr_role">Scanned QR does not belong to a sender device.</string>
+    <string name="err_qr_self">Scanned QR belongs to this receiver device.</string>
+    <string name="err_peer_retired">This sender was previously revoked and cannot be re-paired.</string>
+    <string name="err_qr_mismatch">Pairing confirmation failed due to mismatch or stale nonce.</string>
+    <string name="err_session_cap">30-minute continuous session limit reached; wait or close first.</string>
+    <string name="err_unknown">Unexpected internal error.</string>
+</resources>
