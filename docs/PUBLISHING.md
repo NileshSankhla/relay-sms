@@ -25,4 +25,4 @@ The repository is intentionally **PRIVATE** until every gate below is verified b
 
 ## 4. Flip Visibility
 
-Once every item above passes, update [`README.md`](../README.md) & `REPORT.md` verdicts, tag a non-pre-release `v1.0.0`, and switch repository visibility to **Public** under **Settings -> General -> Danger Zone -> Change repository visibility**.
+Once every item above passes, update [`README.md`](../README.md) & `REPORT.md` verdicts, switch repository visibility to **Public** under **Settings -> General -> Danger Zone -> Change repository visibility**, enable **Code security** controls (Private vulnerability reporting, Code scanning, Secret scanning, Push protection) if not automatically enabled, verify `CI` and `Security` pass cleanly on Public, and tag a non-pre-release `v1.0.0` (which automatically activates Sigstore build provenance attestations in `.github/workflows/release.yml`).

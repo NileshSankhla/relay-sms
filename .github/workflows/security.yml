@@ -72,12 +72,40 @@ jobs:
         run: |
           gradle --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
             :jvm-core:compileTestKotlin :android-core:compileDebugKotlin :sender:compileDebugKotlin :receiver:compileDebugKotlin
+      - name: Determine Code Scanning SARIF upload mode
+        id: visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          is_private=$(gh api "repos/${{ github.repository }}" --jq '.private')
+          if [ "$is_private" = "true" ]; then
+            echo "upload=never" >> "$GITHUB_OUTPUT"
+          else
+            echo "upload=always" >> "$GITHUB_OUTPUT"
+          fi
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:${{ matrix.language }}"
+          output: codeql-results
+          upload: ${{ steps.visibility.outputs.upload }}
+      - name: Summarize local CodeQL SARIF results
+        if: steps.visibility.outputs.upload == 'never'
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          for path in sorted(glob.glob("codeql-results/*.sarif")):
+              data = json.load(open(path, encoding="utf-8"))
+              for run in data.get("runs", []):
+                  results = run.get("results", [])
+                  tool = run.get("tool", {}).get("driver", {}).get("name", "codeql")
+                  print(f"{path} ({tool}): {len(results)} findings")
+                  for item in results[:20]:
+                      loc = (item.get("locations") or [{}])[0].get("physicalLocation", {}).get("artifactLocation", {}).get("uri", "?")
+                      print(f"  - [{item.get('level', '?')}] {item.get('ruleId', '?')} @ {loc}")
+          PY
 
   dependency-review:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

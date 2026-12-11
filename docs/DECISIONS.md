@@ -38,3 +38,8 @@ This log records all non-trivial architectural and product decisions made for Re
 ## D8 — Release & Daily-Use Verdict Stays NO-GO Until Physical Testing
 
 - **Decision:** Keep all release and daily-use verdicts explicitly **NO-GO** until owner physical-device verification (Stage 7) and fresh-eyes adversarial review (Stage 6) pass on physical hardware.
+
+## D9 — Private-Repository Gate Behavior Under GitHub Free Plan
+
+- **Decision:** Keep `CodeQL`, `dependency-review`, and `actions/attest-build-provenance` enabled in workflows while gating Code Scanning SARIF upload (`upload: never` when private, `always` when public), `dependency-review` PR execution (`!github.event.repository.private`), and artifact provenance attestation (`github.event.repository.private == false`).
+- **Reason:** On GitHub Free, Code Scanning API upload, Dependency Review API calls, Secret Scanning / Push Protection, Private Vulnerability Reporting, and Sigstore Artifact Attestations require GitHub Advanced Security on private repositories and become free automatically once repository visibility is switched to Public. CodeQL still runs full database extraction & analysis on private runs and logs any local SARIF findings directly.
