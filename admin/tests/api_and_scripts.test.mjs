@@ -1,0 +1,275 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadAdminModules } from './_load_src.mjs';
+import {
+  loadOrPreloadRuntimeConfig,
+  parseStartArgs,
+  startAdminServer,
+} from '../../tools/start_admin.mjs';
+import {
+  parseBootstrapArgs,
+  sanitizeSecretError,
+} from '../../tools/bootstrap_admin.mjs';
+
+const adminDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = path.resolve(adminDir, '..');
+
+const loaded = await loadAdminModules(['api']);
+const { RelayAdminApi, loadRuntimeConfig } = loaded.mods.api;
+
+test.after(() => loaded.cleanup());
+
+function makeJwt(aal) {
+  const b64 = (obj) => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+  return `${b64({ alg: 'ES256' })}.${b64({
+    sub: '11111111-2222-4333-8444-555555555555',
+    aal,
+    exp: Math.floor(Date.now() / 1000) + 600,
+    email: 'admin@example.com',
+  })}.sig`;
+}
+
+test('RelayAdminApi GoTrue auth, TOTP enroll/verify, and Relay Edge calls enforce exact header & payload contracts', async () => {
+  const calls = [];
+  const aal1 = makeJwt('aal1');
+  const aal2 = makeJwt('aal2');
+  const s1 = '00'.repeat(16);
+  const s2 = '11'.repeat(16);
+  const r1 = '22'.repeat(16);
+
+  const mockFetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body });
+    const u = String(url);
+    if (u.endsWith('/auth/v1/token?grant_type=password')) {
+      return new Response(JSON.stringify({ access_token: aal1 }), { status: 200 });
+    }
+    if (u.endsWith('/auth/v1/factors') && (init.method ?? 'GET') === 'GET') {
+      return new Response(JSON.stringify({ all: [] }), { status: 200 });
+    }
+    if (u.endsWith('/auth/v1/factors') && init.method === 'POST') {
+      return new Response(
+        JSON.stringify({
+          id: 'fac-1',
+          totp: { secret: 'BASE32SECRET', uri: 'otpauth://totp/Relay?secret=BASE32SECRET' },
+        }),
+        { status: 200 },
+      );
+    }
+    if (u.endsWith('/auth/v1/factors/fac-1/challenge')) {
+      return new Response(JSON.stringify({ id: 'chal-1' }), { status: 200 });
+    }
+    if (u.endsWith('/auth/v1/factors/fac-1/verify')) {
+      return new Response(JSON.stringify({ access_token: aal2 }), { status: 200 });
+    }
+    if (u.endsWith('/functions/v1/relay/health')) {
+      throw new TypeError('CORS blocked');
+    }
+    if (u.endsWith('/functions/v1/relay/v2/admin/create-invite')) {
+      return new Response(JSON.stringify({ invite: 'ab'.repeat(32) }), { status: 200 });
+    }
+    if (u.endsWith('/functions/v1/relay/v2/admin/close-window')) {
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    if (u.endsWith('/functions/v1/relay/v2/admin/registry')) {
+      return new Response(JSON.stringify({ installations: [], routes: [] }), { status: 200 });
+    }
+    if (u.endsWith('/auth/v1/logout?scope=local')) {
+      return new Response('', { status: 204 });
+    }
+    return new Response(JSON.stringify({ error: 'request_failed' }), { status: 404 });
+  };
+
+  const api = new RelayAdminApi(
+    () => ({ supabaseUrl: 'https://demo.supabase.co', publishableKey: 'sb_publishable_demo' }),
+    mockFetch,
+  );
+
+  const login = await api.signInWithPassword('admin@example.com', 'supersecret123');
+  assert.equal(login.claims.aal, 'aal1');
+  const factors = await api.listTotpFactors(login.accessToken);
+  assert.deepEqual(factors, []);
+
+  const enrolled = await api.enrollTotp(login.accessToken, 'relay-admin');
+  assert.equal(enrolled.factorId, 'fac-1');
+  const upgraded = await api.challengeAndVerifyTotp(login.accessToken, enrolled.factorId, '123456');
+  assert.equal(upgraded.claims.aal, 'aal2');
+
+  const inv = await api.createInvite(upgraded.accessToken, { role: 'sender', label: 'Dad', ttl_minutes: 60 });
+  assert.equal(inv, 'ab'.repeat(32));
+
+  // Verify Relay Edge /v2/admin/* does NOT include apikey header (CORS preflight only permits Authorization + Content-Type)
+  const inviteCall = calls.find((c) => c.url.endsWith('/v2/admin/create-invite'));
+  assert.equal(inviteCall.headers.apikey, undefined);
+  assert.equal(inviteCall.headers.Authorization, `Bearer ${aal2}`);
+
+  // Close All Windows for receiver r1 closes only active routes targeting r1
+  const closedCount = await api.closeAllWindowsForReceiver(upgraded.accessToken, r1, [
+    { sender: s1, receiver: r1, active: true, sender_confirmation: null, receiver_confirmation: null },
+    { sender: s2, receiver: r1, active: false, sender_confirmation: null, receiver_confirmation: null },
+    { sender: s1, receiver: '33'.repeat(16), active: true, sender_confirmation: null, receiver_confirmation: null },
+  ]);
+  assert.equal(closedCount, 1);
+  const closeCalls = calls.filter((c) => c.url.endsWith('/v2/admin/close-window'));
+  assert.equal(closeCalls.length, 1);
+  assert.deepEqual(JSON.parse(closeCalls[0].body), { sender: s1, receiver: r1 });
+
+  // Graceful /health CORS fallback
+  const health = await api.probeHealth(true);
+  assert.equal(health.publicHealthCorsBlocked, true);
+  assert.equal(health.adminApiOk, true);
+
+  await api.logoutBestEffort(upgraded.accessToken);
+  assert(calls.some((c) => c.url.endsWith('/auth/v1/logout?scope=local')));
+});
+
+test('loadRuntimeConfig parses /config.json gracefully', async () => {
+  const cfg = await loadRuntimeConfig(async () =>
+    new Response(
+      JSON.stringify({
+        configured: true,
+        supabaseUrl: 'https://demo.supabase.co',
+        publishableKey: 'sb_publishable_demo',
+      }),
+      { status: 200 },
+    ),
+  );
+  assert.deepEqual(cfg, {
+    configured: true,
+    supabaseUrl: 'https://demo.supabase.co',
+    publishableKey: 'sb_publishable_demo',
+  });
+});
+
+test('tools/start_admin.mjs generates 0600 certs outside repo and serves dist with strict CSP & Cache-Control: no-store', async () => {
+  const tmpSecrets = mkdtempSync(path.join(os.tmpdir(), 'relaysms-tls-test-'));
+  const tmpAdminDir = mkdtempSync(path.join(os.tmpdir(), 'relaysms-cfg-test-'));
+  writeFileSync(
+    path.join(tmpAdminDir, 'config.local.json'),
+    JSON.stringify({ supabaseUrl: 'https://demo.supabase.co', publishableKey: 'sb_publishable_test' }),
+  );
+
+  const started = await startAdminServer({
+    args: { port: 0, ref: null, url: null, key: null, help: false },
+    adminDir: tmpAdminDir,
+    distDir: path.join(adminDir, 'dist'),
+    secretsDir: tmpSecrets,
+    env: {},
+  });
+
+  try {
+    const certStat = statSync(path.join(tmpSecrets, 'relaysms-admin-local-cert.pem'));
+    const keyStat = statSync(path.join(tmpSecrets, 'relaysms-admin-local-key.pem'));
+    assert.equal(certStat.mode & 0o777, 0o600);
+    assert.equal(keyStat.mode & 0o777, 0o600);
+
+    const requestPath = (reqPath, method = 'GET') =>
+      new Promise((resolve, reject) => {
+        const req = https.request(
+          `${started.origin}${reqPath}`,
+          { method, rejectUnauthorized: false },
+          (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () => {
+              resolve({
+                status: res.statusCode,
+                headers: res.headers,
+                body: Buffer.concat(chunks).toString('utf8'),
+              });
+            });
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+
+    const idx = await requestPath('/');
+    assert.equal(idx.status, 200);
+    assert.equal(idx.headers['x-frame-options'], 'DENY');
+    assert.equal(idx.headers['referrer-policy'], 'no-referrer');
+    assert.equal(idx.headers['x-content-type-options'], 'nosniff');
+    assert.equal(idx.headers['cache-control'], 'no-store');
+    assert(idx.headers['content-security-policy'].includes("frame-ancestors 'none'"));
+    assert(idx.headers['content-security-policy'].includes("connect-src 'self' https://*.supabase.co"));
+    assert(!idx.headers['content-security-policy'].includes("'unsafe-inline'"));
+    assert.equal(idx.body, readFileSync(path.join(adminDir, 'dist', 'index.html'), 'utf8'));
+
+    const cfg = await requestPath('/config.json');
+    assert.equal(cfg.status, 200);
+    assert.equal(cfg.headers['cache-control'], 'no-store');
+    assert.deepEqual(JSON.parse(cfg.body), {
+      configured: true,
+      supabaseUrl: 'https://demo.supabase.co',
+      publishableKey: 'sb_publishable_test',
+    });
+
+    const missing = await requestPath('/../package.json');
+    assert.equal(missing.status, 404);
+
+    const post = await requestPath('/', 'POST');
+    assert.equal(post.status, 405);
+  } finally {
+    await new Promise((resolve) => started.server.close(resolve));
+    rmSync(tmpSecrets, { recursive: true, force: true });
+    rmSync(tmpAdminDir, { recursive: true, force: true });
+  }
+});
+
+test('tools/start_admin.mjs rejects secret fields in config.local.json and invalid ports', () => {
+  assert.throws(() => parseStartArgs(['--port', '0']), /Invalid --port/);
+  assert.throws(() => parseStartArgs(['--port', '70000']), /Invalid --port/);
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'relaysms-badcfg-'));
+  try {
+    writeFileSync(
+      path.join(tmpDir, 'config.local.json'),
+      JSON.stringify({ supabaseUrl: 'https://demo.supabase.co', secretKey: 'sb_secret_nope' }),
+    );
+    assert.throws(
+      () =>
+        loadOrPreloadRuntimeConfig({
+          args: { port: 4173, ref: null, url: null, key: null, help: false },
+          env: {},
+          adminDir: tmpDir,
+        }),
+      /forbidden/i,
+    );
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('tools/bootstrap_admin.mjs validates args, scrubs secrets, and passes node --check', () => {
+  assert.throws(() => parseBootstrapArgs(['--password', 'abc']), /Refusing --password/);
+  assert.deepEqual(parseBootstrapArgs(['--ref', 'abcdefghijklmnopqrst']), {
+    ref: 'abcdefghijklmnopqrst',
+    allowUnlisted: false,
+    help: false,
+  });
+  assert.equal(
+    sanitizeSecretError(new Error('Failed with sb_secret_123456 and myPass999999!'), [
+      'sb_secret_123456',
+      'myPass999999!',
+    ]),
+    'Failed with [REDACTED] and [REDACTED]',
+  );
+
+  execFileSync(process.execPath, ['--check', path.join(repoRoot, 'tools', 'bootstrap_admin.mjs')]);
+  execFileSync(process.execPath, ['--check', path.join(repoRoot, 'tools', 'start_admin.mjs')]);
+
+  // Non-TTY invocation must refuse cleanly without hanging
+  assert.throws(
+    () =>
+      execFileSync(
+        process.execPath,
+        [path.join(repoRoot, 'tools', 'bootstrap_admin.mjs'), '--ref', 'abcdefghijklmnopqrst'],
+        { input: '', encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
+      ),
+    (err) => err.status !== 0 && /interactively on a TTY/i.test(String(err.stderr)),
+  );
+});
