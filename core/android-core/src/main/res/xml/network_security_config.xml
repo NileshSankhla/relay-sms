@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Q1 ruling: cleartext traffic disabled; use system trust store (no pinning) to avoid CA rotation lockouts. -->
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

@@ -1,0 +1,21 @@
+-dontwarn androidx.concurrent.futures.SuspendToFutureAdapter
+-keep class androidx.activity.** { *; }
+-keep class androidx.collection.** { *; }
+-keep class androidx.compose.** { *; }
+-keep class androidx.concurrent.** { *; }
+-keep class androidx.core.** { *; }
+-keep class androidx.lifecycle.** { *; }
+-keep class androidx.savedstate.** { *; }
+-keep class androidx.test.** { *; }
+-keep class androidx.tracing.** { *; }
+-keep class javax.inject.** { *; }
+-keep class org.hamcrest.** { *; }
+-keep class kotlinx.coroutines.** { *; }
+-keep class kotlin.** { *; }
+-keep class in.relaysms.v2.** { *; }
+-keep class relay.** { *; }
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,Signature
+-keep @org.junit.runner.RunWith class * { *; }
+-keepclasseswithmembers class * {
+    @org.junit.Test <methods>;
+}
