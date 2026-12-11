@@ -142,13 +142,27 @@ function promptHidden(question) {
   });
 }
 
-async function verifyTargetRef(ref, allowUnlisted) {
+export async function verifyTargetRef(
+  ref,
+  allowUnlisted,
+  {
+    allowlistUrl = new URL('./staging-allowlist.json', import.meta.url),
+    isTTY = process.stdin.isTTY,
+    prompt = promptLine,
+  } = {},
+) {
   if (!ref || !REF_RE.test(ref)) {
     throw new Error('Pass --ref <20-char-supabase-project-ref>.');
   }
-  const allowlistUrl = new URL('./staging-allowlist.json', import.meta.url);
-  const allowlist = JSON.parse(await readFile(allowlistUrl, 'utf8'));
-  const refs = Array.isArray(allowlist.allowedStagingRefs) ? allowlist.allowedStagingRefs : [];
+  let refs = [];
+  try {
+    const allowlist = JSON.parse(await readFile(allowlistUrl, 'utf8'));
+    refs = Array.isArray(allowlist.allowedStagingRefs) ? allowlist.allowedStagingRefs : [];
+  } catch (err) {
+    if (!(err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT')) {
+      throw err;
+    }
+  }
   if (refs.includes(ref)) {
     process.stderr.write(`Target ref: ${ref} (verified against tools/staging-allowlist.json)\n`);
     return;
@@ -157,10 +171,10 @@ async function verifyTargetRef(ref, allowUnlisted) {
     process.stderr.write(`Target ref: ${ref} (explicit --allow-unlisted)\n`);
     return;
   }
-  if (!process.stdin.isTTY) {
+  if (!isTTY) {
     throw new Error(`Ref "${ref}" is not in tools/staging-allowlist.json; confirm interactively or pass --allow-unlisted.`);
   }
-  const typed = await promptLine(`Ref "${ref}" is not in tools/staging-allowlist.json. Re-type ref to confirm: `);
+  const typed = await prompt(`Ref "${ref}" is not in tools/staging-allowlist.json. Re-type ref to confirm: `);
   if (typed !== ref) {
     throw new Error('Target ref confirmation did not match.');
   }

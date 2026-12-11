@@ -15,6 +15,7 @@ import {
 import {
   parseBootstrapArgs,
   sanitizeSecretError,
+  verifyTargetRef,
 } from '../../tools/bootstrap_admin.mjs';
 
 const adminDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,8 +50,11 @@ test('RelayAdminApi GoTrue auth, TOTP enroll/verify, and Relay Edge calls enforc
     if (u.endsWith('/auth/v1/token?grant_type=password')) {
       return new Response(JSON.stringify({ access_token: aal1 }), { status: 200 });
     }
+    if (u.endsWith('/auth/v1/user') && (init.method ?? 'GET') === 'GET') {
+      return new Response(JSON.stringify({ id: '11111111-2222-4333-8444-555555555555' }), { status: 200 });
+    }
     if (u.endsWith('/auth/v1/factors') && (init.method ?? 'GET') === 'GET') {
-      return new Response(JSON.stringify({ all: [] }), { status: 200 });
+      return new Response('', { status: 405, headers: { allow: 'POST' } });
     }
     if (u.endsWith('/auth/v1/factors') && init.method === 'POST') {
       return new Response(
@@ -94,6 +98,27 @@ test('RelayAdminApi GoTrue auth, TOTP enroll/verify, and Relay Edge calls enforc
   assert.equal(login.claims.aal, 'aal1');
   const factors = await api.listTotpFactors(login.accessToken);
   assert.deepEqual(factors, []);
+
+  // Verify user.factors array returned by GoTrue GET /auth/v1/user is parsed cleanly
+  const verifiedApi = new RelayAdminApi(
+    () => ({ supabaseUrl: 'https://demo.supabase.co', publishableKey: 'sb_publishable_demo' }),
+    async (url, init = {}) => {
+      assert(String(url).endsWith('/auth/v1/user'));
+      assert.equal(init.method ?? 'GET', 'GET');
+      return new Response(
+        JSON.stringify({
+          id: '11111111-2222-4333-8444-555555555555',
+          factors: [
+            { id: 'fac-verified', factor_type: 'totp', status: 'verified', friendly_name: 'Admin TOTP' },
+          ],
+        }),
+        { status: 200 },
+      );
+    },
+  );
+  assert.deepEqual(await verifiedApi.listTotpFactors(login.accessToken), [
+    { id: 'fac-verified', factorType: 'totp', status: 'verified', friendlyName: 'Admin TOTP' },
+  ]);
 
   const enrolled = await api.enrollTotp(login.accessToken, 'relay-admin');
   assert.equal(enrolled.factorId, 'fac-1');
@@ -348,4 +373,30 @@ test('tools/bootstrap_admin.mjs validates args, scrubs secrets, and passes node 
       ),
     (err) => err.status !== 0 && /interactively on a TTY/i.test(String(err.stderr)),
   );
+});
+
+test('tools/bootstrap_admin.mjs verifyTargetRef allows --allow-unlisted or TTY confirmation when staging-allowlist.json is missing', async () => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'relaysms-allowlist-'));
+  try {
+    const missingUrl = new URL('./missing-allowlist.json', `file://${tmpDir}/`);
+    await verifyTargetRef('abcdefghijklmnopqrst', true, { allowlistUrl: missingUrl });
+    await assert.rejects(
+      verifyTargetRef('abcdefghijklmnopqrst', false, { allowlistUrl: missingUrl, isTTY: false }),
+      /not in tools\/staging-allowlist\.json/,
+    );
+    await verifyTargetRef('abcdefghijklmnopqrst', false, {
+      allowlistUrl: missingUrl,
+      isTTY: true,
+      prompt: async () => 'abcdefghijklmnopqrst',
+    });
+
+    const badPath = path.join(tmpDir, 'bad.json');
+    writeFileSync(badPath, '{not-json');
+    await assert.rejects(
+      verifyTargetRef('abcdefghijklmnopqrst', true, { allowlistUrl: new URL(`file://${badPath}`) }),
+      SyntaxError,
+    );
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

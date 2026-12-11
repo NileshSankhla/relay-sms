@@ -182,7 +182,8 @@ export class RelayAdminApi {
   }
 
   async listTotpFactors(accessToken: string): Promise<TotpFactor[]> {
-    const raw = await this.authRequest<unknown>('/factors', {
+    // GoTrue returns enrolled MFA factors on GET /auth/v1/user (`user.factors`); GET /auth/v1/factors is 405.
+    const raw = await this.authRequest<unknown>('/user', {
       method: 'GET',
       token: accessToken,
     });
@@ -191,7 +192,8 @@ export class RelayAdminApi {
       items = raw;
     } else if (raw && typeof raw === 'object') {
       const rec = raw as Record<string, unknown>;
-      if (Array.isArray(rec.all)) items = rec.all;
+      if (Array.isArray(rec.factors)) items = rec.factors;
+      else if (Array.isArray(rec.all)) items = rec.all;
       else if (Array.isArray(rec.totp)) items = rec.totp;
     }
 
