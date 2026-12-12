@@ -25,8 +25,9 @@ test('HTTP contract and actor matrix against injected single-session SQL',async 
  const db=new PGlite({extensions:{pgcrypto}})
  t.after(()=>db.close())
  await db.exec('create role anon;create role authenticated;create role service_role;')
- await db.exec(await readFile(new URL('../backend/supabase/migrations/202612070001_controls.sql',import.meta.url),'utf8'))
- await db.exec(await readFile(new URL('../backend/supabase/migrations/202612070003_transfer.sql',import.meta.url),'utf8'))
+ for(const f of ['202612070001_controls','202612070003_transfer','202612090001_drop_stale_push_token','202612120001_invite_and_deploy_fixes']){
+   await db.exec(await readFile(new URL(`../backend/supabase/migrations/${f}.sql`,import.meta.url),'utf8'))
+ }
  await db.query('insert into relay_private.admins values ($1)',[adminId])
  const tokens={anonymous:null}
  for(const [n,actor,role] of [[1,'sender','sender'],[2,'receiver','receiver'],[3,'otherPeer','receiver'],[4,'revoked','sender']]){
@@ -173,7 +174,7 @@ test('HTTP contract and actor matrix against injected single-session SQL',async 
    for(const token of ['synthetic-old','synthetic-new'])await post('push-token',r.token,{token})
    assert.deepEqual((await db.query('select token from relay_private.push_tokens where owner_id=$1',[r.id])).rows,[{token:'synthetic-new'}])
    const live=id(51)
-   for(const [row,src,dst,age] of [[live,s,r,0],[id(52),s,r,901],[id(53),r,s,0]]){
+   for(const [row,src,dst,age] of [[live,s,r,0],[id(52),s,r,3601],[id(53),r,s,0]]){
      await db.query("insert into relay_private.mailbox values($1,$2,$3,'msg',decode('02'||repeat('00',217),'hex'),$1,statement_timestamp()-$4::int*interval '1 second')",[row,src.id,dst.id,age])
    }
    await post('mailbox/ack',tokens.otherPeer,{id:live})
@@ -196,6 +197,95 @@ test('HTTP contract and actor matrix against injected single-session SQL',async 
    const {invite}=await manage('create-invite',{role:'sender',label:'expiry',ttl_minutes:1})
    await db.query("update relay_private.invites set expires_at=statement_timestamp()-interval '1 second'")
    await post('enroll',null,{invite,credential_hash:'ad'.repeat(32)},403)
+ })
+
+ await t.test('create-invite supports 0 (non-expiring), 1..525600, default 10080 and rejects out-of-range ttl_minutes',async()=>{
+   const post=async(path,token,body,status=200)=>{
+     const res=await handler(req('/v2/'+path,token,body))
+     assert.equal(res.status,status,path)
+     return res.json()
+   }
+   const manage=(op,body,status)=>post('admin/'+op,tokens.admin,body,status)
+   const inviteRow=async(inviteHex)=>{
+     const digest=createHash('sha256').update(Buffer.from(inviteHex,'hex')).digest()
+     return (await db.query('select expires_at from relay_private.invites where digest=$1',[digest])).rows[0]
+   }
+
+   // Non-expiring invite (ttl_minutes = 0) -> 9999-12-31T23:59:59Z, survives cleanup, usable once on enroll.
+   const perm=await manage('create-invite',{role:'sender',label:'forever-invite',ttl_minutes:0})
+   const permRow=await inviteRow(perm.invite)
+   assert.equal(new Date(permRow.expires_at).toISOString(),'9999-12-31T23:59:59.000Z')
+   await db.query('select relay_private.cleanup()')
+   assert.ok(await inviteRow(perm.invite),'ttl_minutes=0 invite must survive relay_private.cleanup()')
+   const permRaw=crypto.getRandomValues(new Uint8Array(32))
+   const permCred=createHash('sha256').update(permRaw).digest('hex')
+   const enrolled=await post('enroll',null,{invite:perm.invite,credential_hash:permCred})
+   assert.match(enrolled.id,/^[0-9a-f]{32}$/)
+   await post('enroll',null,{invite:perm.invite,credential_hash:permCred},403)
+
+   // Max finite TTL (525600 minutes = 1 year) and default TTL (10080 minutes = 7 days).
+   const beforeMax=Date.now()
+   const maxInv=await manage('create-invite',{role:'receiver',label:'year-invite',ttl_minutes:525600})
+   const maxRow=await inviteRow(maxInv.invite)
+   const maxDiff=new Date(maxRow.expires_at).getTime()-beforeMax
+   assert(maxDiff>=525599*60_000 && maxDiff<=525601*60_000,`expected ~525600m TTL, got ${maxDiff}ms`)
+
+   const beforeDef=Date.now()
+   const defInv=await manage('create-invite',{role:'sender',label:'default-invite'})
+   const defRow=await inviteRow(defInv.invite)
+   const defDiff=new Date(defRow.expires_at).getTime()-beforeDef
+   assert(defDiff>=10079*60_000 && defDiff<=10081*60_000,`expected ~10080m default TTL, got ${defDiff}ms`)
+
+   // Out-of-range and non-integer TTLs rejected at Edge schema and SQL RPC.
+   for(const bad of [-1,525601,1.5,'0',null]){
+     await manage('create-invite',{role:'sender',label:'bad-ttl',ttl_minutes:bad},400)
+   }
+   for(const badSql of [-1,525601]){
+     const sqlRes=await database.call({op:'create-invite',body:{invite_hash:'11'.repeat(32),role:'sender',label:'bad-sql',ttl_minutes:badSql},admin_id:adminId,aal:'aal2',digest_hex:null,trusted_ip:null})
+     assert.equal(sqlRes.status,400)
+   }
+ })
+
+ await t.test('/v2/admin/registry returns fcm_configured and per-installation has_push_token without exposing tokens',async()=>{
+   await db.query('delete from relay_private.push_tokens')
+   await db.query('insert into relay_private.push_tokens values ($1,$2)',[id(2),'wake-token-secret-2'])
+
+   const noWakerHandler=createHandler({...deps,waker:null})
+   const resNoWaker=await noWakerHandler(req('/v2/admin/registry',tokens.admin,{}))
+   assert.equal(resNoWaker.status,200)
+   const bodyNoWaker=await resNoWaker.json()
+   assert.equal(bodyNoWaker.fcm_configured,false)
+   assert.equal(JSON.stringify(bodyNoWaker).includes('wake-token-'),false)
+   const recNoWaker=bodyNoWaker.installations.find(x=>x.id===id(2))
+   const sndNoWaker=bodyNoWaker.installations.find(x=>x.id===id(1))
+   assert.equal(recNoWaker.has_push_token,true)
+   assert.equal(sndNoWaker.has_push_token,false)
+   assert.deepEqual(Object.keys(recNoWaker).sort(),['has_push_token','id','label','revoked','role'])
+
+   const withWakerHandler=createHandler({...deps,waker:{async wake(){return {unregister:false}}}})
+   const resWithWaker=await withWakerHandler(req('/v2/admin/registry',tokens.admin,{}))
+   assert.equal(resWithWaker.status,200)
+   const bodyWithWaker=await resWithWaker.json()
+   assert.equal(bodyWithWaker.fcm_configured,true)
+   assert.equal(bodyWithWaker.installations.find(x=>x.id===id(2)).has_push_token,true)
+   assert.equal(bodyWithWaker.installations.find(x=>x.id===id(1)).has_push_token,false)
+   assert.equal(JSON.stringify(bodyWithWaker).includes('wake-token-'),false)
+
+   // Dropping the stale token updates has_push_token back to false.
+   await db.query("select public.relay_drop_push_token('wake-token-secret-2')")
+   const resDropped=await withWakerHandler(req('/v2/admin/registry',tokens.admin,{}))
+   const bodyDropped=await resDropped.json()
+   assert.equal(bodyDropped.installations.find(x=>x.id===id(2)).has_push_token,false)
+
+   // Unexpected token field leaked by database is blocked by strict response schema (503).
+   const leakyDb=createHandler({
+     ...deps,
+     waker:{async wake(){return {unregister:false}}},
+     database:{call:async()=>({status:200,body:{routes:[],installations:[{id:id(1),role:'sender',label:'s',revoked:false,has_push_token:true,token:'wake-token-leak'}]}})},
+   })
+   const leakyRes=await leakyDb(req('/v2/admin/registry',tokens.admin,{}))
+   assert.equal(leakyRes.status,503)
+   assert.deepEqual(await leakyRes.json(),generic)
  })
 
 })
