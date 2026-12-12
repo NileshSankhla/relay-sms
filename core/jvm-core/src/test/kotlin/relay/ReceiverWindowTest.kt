@@ -90,19 +90,62 @@ class ReceiverWindowTest {
         } finally { root.toFile().deleteRecursively() }
     }
 
-    @Test fun sessionPolicyRequiresAuthenticationAndCapsExtensions() {
+    @Test fun sessionPolicyRequiresAuthenticationAndAllowsUpTo24hWithout30mCap() {
         assertNull(sessionDeadline(T,null))
         assertNull(sessionDeadline(T,T+1))
-        assertEquals(T+1800000,sessionDeadline(T+1799999,T))
-        assertNull(sessionDeadline(T+1800000,T))
+        assertNotNull(sessionDeadline(T+1800000,T))
         val r = Rig()
+        val unauthed = ReceiverWindows(r.local,r.vault,r.store,r.clock,LazysodiumCrypto,{null})
+        assertThrows(IllegalStateException::class.java) { unauthed.openOrExtend(senderId,300_000L) }
+        assertThrows(IllegalStateException::class.java) { unauthed.openAlwaysOn(senderId) }
+
         val issuer = receiver(r)
-        r.clock.at(T+1700000)
-        assertThrows(IllegalArgumentException::class.java) { issuer.openOrExtend(senderId,100001) }
-        issuer.openOrExtend(senderId,100000)
+        assertThrows(IllegalArgumentException::class.java) { issuer.openOrExtend(senderId,0L) }
+        assertThrows(IllegalArgumentException::class.java) { issuer.openOrExtend(senderId,MAX_TIMED_GRANT_MS+1L) }
         r.clock.at(T+1800000)
-        assertThrows(IllegalStateException::class.java) { issuer.openOrExtend(senderId,1) }
+        // Extending past old 30m cap succeeds up to 24h!
+        issuer.openOrExtend(senderId,MAX_TIMED_GRANT_MS)
         issuer.close(senderId)
+    }
+
+    @Test fun openAlwaysOnProducesType3EnvelopeAndSurvivesSenderReboot() {
+        val dir = Files.createTempDirectory("relay-always-on-win")
+        try {
+            val r = Rig()
+            val s = Rig(FileState(dir,true), who="A")
+            val issuer = receiver(r)
+            val req = issuer.openAlwaysOn(senderId)
+            val plain = openEnvelope(s,req)
+            assertEquals(74+64,plain.size)
+            assertEquals(3,plain[1].toInt())
+            assertEquals(ALWAYS_ON_EXPIRY,ByteBuffer.wrap(plain).getLong(66))
+
+            assertEquals("accept",s.core.verify("window",req.blobHex.bytes()))
+            assertTrue(s.core.ready(r.local.id))
+
+            // Sender survives reboot under Always-On and builds accepted messages.
+            val rebootStore = FileState(dir)
+            val rebootClock = TestClock(ClockSample(T+600_000L,100L,"boot-2",true,true))
+            val rebootedSender = Protocol(s.local,s.vault,rebootStore,rebootClock,LazysodiumCrypto)
+            assertTrue(rebootedSender.ready(r.local.id))
+            val builder = MessageBuilder(s.local,s.vault,rebootStore,rebootedSender,rebootClock,LazysodiumCrypto)
+            val msg = builder.build(r.local.id,"BANK","Code 778899").request!!
+            r.clock.at(T+600_000L)
+            assertEquals("accept",r.core.verify("msg",msg.blobHex.bytes()))
+
+            // Local close rejects subsequent Always-On message; signed close stops Sender across restarts.
+            issuer.closeLocal(senderId)
+            rebootClock.at(T+600_001L); r.clock.at(T+600_001L)
+            val afterLocalClose = builder.build(r.local.id,"BANK","LATE").request!!
+            assertEquals("consent",r.core.verify("msg",afterLocalClose.blobHex.bytes()))
+
+            val closeReq = issuer.close(senderId)
+            assertEquals("accept",rebootedSender.verify("window",closeReq.blobHex.bytes()))
+            assertFalse(rebootedSender.ready(r.local.id))
+            assertFalse(Protocol(s.local,s.vault,FileState(dir),rebootClock,LazysodiumCrypto).ready(r.local.id))
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
     }
 
     @Test fun clockToleranceIsInclusiveInBothDirections() {

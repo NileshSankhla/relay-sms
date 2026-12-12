@@ -6,8 +6,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 const val CLOCK_TOLERANCE_MS = 2_000L
 const val MIN_MSG_LIFETIME_MS = 2 * 60 * 1000L
-const val DEFAULT_MSG_LIFETIME_MS = 5 * 60 * 1000L
+const val DEFAULT_MSG_LIFETIME_MS = 15 * 60 * 1000L
 const val MAX_MSG_LIFETIME_MS = 15 * 60 * 1000L
+private const val WINDOW_FRESHNESS_PAST_MS = 30 * 60 * 1000L
+private const val ACTIVE_GRANT_PREFIX = "active-grant/"
 
 /** Read wall and elapsed clocks back to back. The boot identifier changes at every reboot. */
 data class ClockSample(val wall: Long,val elapsed: Long,val boot: String,val automatic: Boolean,val hasRole: Boolean)
@@ -39,7 +41,53 @@ internal class Rejected(val causeName: String): Exception()
 private fun demand(value: Boolean,cause: String) { if (!value) throw Rejected(cause) }
 private fun ByteBuffer.id() = ByteArray(16).also { get(it) }.hex()
 private fun ByteBuffer.time() = long.also { demand(it in 0 until MAX_TIME,"time") }
-private data class Active(val id: String,val seq: ULong,val opened: ClockSample,val deadline: Long,val expiry: Long,val closeGeneration: String?)
+private data class Active(
+    val id: String,
+    val seq: ULong,
+    val opened: ClockSample,
+    val deadline: Long,
+    val expiry: Long,
+    val alwaysOn: Boolean,
+    val closeGeneration: String?
+) {
+    fun encode(): String {
+        val bootHex = opened.boot.toByteArray(Charsets.UTF_8).hex()
+        val closedGenHex = closeGeneration?.toByteArray(Charsets.UTF_8)?.hex() ?: ""
+        val alwaysOnFlag = if (alwaysOn) "1" else "0"
+        return listOf(id, seq.toString(), opened.wall, bootHex, opened.elapsed, expiry, alwaysOnFlag, closedGenHex)
+            .joinToString(":")
+    }
+
+    override fun toString(): String = "Active(id=${id.take(8)}, seq=$seq, alwaysOn=$alwaysOn)"
+
+    companion object {
+        fun decode(encoded: String): Active {
+            val p = encoded.split(':')
+            require(p.size == 8)
+            val grantId = p[0].also { require(hexField(it, 16)) }
+            val seq = p[1].toULong().also { require(it > 0uL) }
+            val openedWall = p[2].toLong().also { require(it in 0 until MAX_TIME) }
+            val bootId = strictText(p[3].bytes()).also { require(it.isNotEmpty()) }
+            val openedElapsed = p[4].toLong().also { require(it >= 0L) }
+            val expiry = p[5].toLong().also { require(it in 0 until MAX_TIME) }
+            val alwaysOn = when (p[6]) {
+                "1" -> true
+                "0" -> false
+                else -> throw IllegalArgumentException("Invalid alwaysOn flag")
+            }
+            val closeGeneration = p[7].takeIf { it.isNotEmpty() }?.let { strictText(it.bytes()) }
+            val deadline = if (alwaysOn) {
+                require(expiry == ALWAYS_ON_EXPIRY && openedWall < expiry)
+                Long.MAX_VALUE
+            } else {
+                require(expiry != ALWAYS_ON_EXPIRY && expiry > openedWall)
+                Math.addExact(openedElapsed, expiry - openedWall)
+            }
+            val opened = ClockSample(openedWall, openedElapsed, bootId, automatic = true, hasRole = true)
+            return Active(grantId, seq, opened, deadline, expiry, alwaysOn, closeGeneration)
+        }
+    }
+}
 internal fun pin(state: Map<String,String>,id: String): Peer {
     val parts=state["pin/$id"]?.split(':') ?: throw Rejected("pin")
     check(parts.size==3)
@@ -60,39 +108,103 @@ class Protocol(private val self: Peer,private val vault: KeyWrapper,private val 
             val installation="${self.id}/${self.role}/$localFingerprint"
             require(s["installation"]==null || s["installation"]==installation)
             s["installation"]=installation
+            if (self.role == "sender") {
+                loadActiveGrantsIn(s)
+            }
         }
     }
     private fun purgeOutboxIn(s: MutableMap<String,String>, peerId: String? = null) {
         if (peerId == null) s.keys.removeIf { it.startsWith("outbox/") }
         else s.keys.removeIf { it.startsWith("outbox/$peerId/") }
     }
-    private fun stillActive(receiver: String,s: Map<String,String>): Boolean {
-        val window=active[receiver] ?: return false
-        return "pin/$receiver" in s && s["seq/$receiver"]==window.seq.toString() &&
-            s["closed-generation/$receiver"]==window.closeGeneration
+    private fun stillActiveIn(receiver: String, s: Map<String,String>, window: Active): Boolean =
+        "pin/$receiver" in s &&
+            s["seq/$receiver"] == window.seq.toString() &&
+            s["closed-generation/$receiver"] == window.closeGeneration
+
+    private fun stillActive(receiver: String, s: Map<String,String>): Boolean =
+        active[receiver]?.let { stillActiveIn(receiver, s, it) } ?: false
+
+    private fun loadActiveGrantsIn(s: MutableMap<String,String>) {
+        val iter = s.entries.iterator()
+        while (iter.hasNext()) {
+            val (key, value) = iter.next()
+            if (!key.startsWith(ACTIVE_GRANT_PREFIX)) continue
+            val receiverId = key.removePrefix(ACTIVE_GRANT_PREFIX)
+            require(hexField(receiverId, 16))
+            val loaded = Active.decode(value)
+            if (stillActiveIn(receiverId, s, loaded)) {
+                active[receiverId] = loaded
+            } else {
+                iter.remove()
+            }
+        }
     }
+
+    private fun isClockOutOfTolerance(reference: ClockSample, current: ClockSample): Boolean {
+        if (reference.boot != current.boot) return true
+        val wallDelta = current.wall - reference.wall
+        val elapsedDelta = current.elapsed - reference.elapsed
+        val tolerated = (wallDelta - CLOCK_TOLERANCE_MS)..(wallDelta + CLOCK_TOLERANCE_MS)
+        return elapsedDelta < 0 || elapsedDelta !in tolerated
+    }
+
     private fun observe(): ClockSample {
         check(!failed)
         val c=clock.sample()
         val roleLost = self.role=="sender" && !c.hasRole
         if (!c.automatic || c.wall !in 0 until MAX_TIME || c.elapsed<0 || c.boot.isEmpty() || roleLost) {
-            active.clear(); last=null
-            if (roleLost) store.atomic { s -> purgeOutboxIn(s) }
+            // Pause without destroying persisted active grants or outbox entries.
+            last=null
             throw Rejected("clock_or_role")
         }
         val old=last
         last=c
-        if (old != null) {
-            val wallDelta = c.wall - old.wall
-            val elapsedDelta = c.elapsed - old.elapsed
-            val tolerated = (wallDelta - CLOCK_TOLERANCE_MS)..(wallDelta + CLOCK_TOLERANCE_MS)
-            if (old.boot != c.boot || elapsedDelta < 0 || elapsedDelta !in tolerated) {
-                active.clear()
-                if (self.role=="sender") store.atomic { s -> purgeOutboxIn(s) }
-                throw Rejected("clock_jump")
+        val jumpedSinceLast = old != null && isClockOutOfTolerance(old, c)
+
+        val expiredPeers = mutableListOf<String>()
+        val jumpedTimedPeers = mutableListOf<String>()
+        val iter = active.entries.iterator()
+        while (iter.hasNext()) {
+            val (peerId, entry) = iter.next()
+            if (entry.alwaysOn) {
+                if (c.wall >= entry.expiry) {
+                    iter.remove()
+                    expiredPeers.add(peerId)
+                }
+            } else {
+                if (jumpedSinceLast || isClockOutOfTolerance(entry.opened, c)) {
+                    iter.remove()
+                    jumpedTimedPeers.add(peerId)
+                } else if (c.elapsed >= entry.deadline || c.wall >= entry.expiry) {
+                    iter.remove()
+                    expiredPeers.add(peerId)
+                }
             }
         }
-        active.entries.removeIf { c.elapsed>=it.value.deadline || c.wall>=it.value.expiry }
+
+        val hasActiveAlwaysOn = active.values.any { it.alwaysOn }
+        val throwClockJump = jumpedTimedPeers.isNotEmpty() || (jumpedSinceLast && !hasActiveAlwaysOn)
+        val purgeAllOutbox = self.role == "sender" && jumpedSinceLast && !hasActiveAlwaysOn
+        val staleGrantPeers = expiredPeers + jumpedTimedPeers
+
+        if (staleGrantPeers.isNotEmpty() || purgeAllOutbox || (self.role == "sender" && jumpedTimedPeers.isNotEmpty())) {
+            store.atomic { s ->
+                for (peerId in staleGrantPeers) {
+                    s.remove("$ACTIVE_GRANT_PREFIX$peerId")
+                }
+                if (purgeAllOutbox) {
+                    purgeOutboxIn(s)
+                } else if (self.role == "sender") {
+                    for (peerId in jumpedTimedPeers) {
+                        purgeOutboxIn(s, peerId)
+                    }
+                }
+            }
+        }
+        if (throwClockJump) {
+            throw Rejected("clock_jump")
+        }
         return c
     }
     @Synchronized fun ready(peer: String): Boolean = try {
@@ -232,7 +344,7 @@ class Protocol(private val self: Peer,private val vault: KeyWrapper,private val 
 
     private fun checkWindow(s: MutableMap<String,String>,p: ByteBuffer,type: Int,peer: Peer,c: ClockSample): Active? {
         demand(p.remaining()==72,"length")
-        demand(self.role=="sender" && peer.role=="receiver" && type in 1..2,"family")
+        demand(self.role=="sender" && peer.role=="receiver" && type in 1..3,"family")
         val grant=p.id();val receiver=p.id();val sender=p.id();val seq=p.long.toULong()
         val issued=p.time();val expiry=p.time()
         demand(sender==self.id && receiver==peer.id,"pair_or_seq")
@@ -241,15 +353,23 @@ class Protocol(private val self: Peer,private val vault: KeyWrapper,private val 
         demand(seq>(s[high]?.toULong()?:0uL),"old_seq")
         if(type==2){
             purgeOutboxIn(s,peer.id)
+            s.remove("$ACTIVE_GRANT_PREFIX$receiver")
             s[high]=seq.toString()
             return null
         }
-        demand(expiry-issued in 1..900000,"grant_span")
-        demand(issued in (c.wall-120000)..(c.wall+120000) && expiry>c.wall,"freshness")
+        val alwaysOn = type == 3
+        if (alwaysOn) {
+            demand(expiry == ALWAYS_ON_EXPIRY && issued < expiry && c.wall < expiry, "grant_span")
+        } else {
+            demand(expiry-issued in 1..MAX_TIMED_GRANT_MS,"grant_span")
+            demand(issued in (c.wall-WINDOW_FRESHNESS_PAST_MS)..(c.wall+120000) && expiry>c.wall,"freshness")
+        }
         demand(issued>=(s["cutoff/$receiver"]?.toLong()?:0),"cutoff")
-        val deadline=Math.addExact(c.elapsed,expiry-c.wall)
+        val deadline = if (alwaysOn) Long.MAX_VALUE else Math.addExact(c.elapsed,expiry-c.wall)
+        val nextActive = Active(grant,seq,c,deadline,expiry,alwaysOn,s["closed-generation/$receiver"])
         s[high]=seq.toString()
-        return Active(grant,seq,c,deadline,expiry,s["closed-generation/$receiver"])
+        s["$ACTIVE_GRANT_PREFIX$receiver"] = nextActive.encode()
+        return nextActive
     }
 
     private fun checkAck(s: MutableMap<String,String>,p: ByteBuffer,type: Int,peer: Peer,c: ClockSample) {
@@ -329,6 +449,7 @@ class Protocol(private val self: Peer,private val vault: KeyWrapper,private val 
                 if (self.role == "sender") {
                     s["cutoff/$peerId"] = maxOf(now, s["cutoff/$peerId"]?.toLong() ?: 0).toString()
                     purgeOutboxIn(s, peerId)
+                    s.remove("$ACTIVE_GRANT_PREFIX$peerId")
                 }
                 s["closed-generation/$peerId"] = "local-unpair-$now"
             }
@@ -361,6 +482,7 @@ class Protocol(private val self: Peer,private val vault: KeyWrapper,private val 
                 if(self.role=="sender") {
                     s["cutoff/$id"]=maxOf(now,s["cutoff/$id"]?.toLong()?:0).toString()
                     purgeOutboxIn(s,id)
+                    s.remove("$ACTIVE_GRANT_PREFIX$id")
                 }
                 s["closed-generation/$id"]=record.id
                 s[marker]=value

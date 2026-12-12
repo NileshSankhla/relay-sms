@@ -89,4 +89,107 @@ class InstanceConfigTest {
         }
         assertEquals(SetupErrorKind.INVALID_INVITE, badInvite.kind)
     }
+
+    @Test
+    fun parsesUnifiedFirebaseAppIdAndLegacySenderReceiverAppIds() {
+        val invite = "c3".repeat(32)
+        val unifiedSetupJson = """
+            {
+              "v": 1,
+              "role": "sender",
+              "relayUrl": "https://example.supabase.co/functions/v1/relay/",
+              "supabaseUrl": "https://example.supabase.co",
+              "supabasePublishableKey": "sb_publishable_example_public_key_12345",
+              "firebase": {
+                "apiKey": "AIzaSyExamplePublicApiKey1234567890",
+                "appId": "1:123456789012:android:unified01234567",
+                "senderId": "123456789012",
+                "projectId": "example-project-123"
+              },
+              "inviteToken": "$invite"
+            }
+        """.trimIndent()
+        val parsedUnified = SetupInvitePayload.parse(unifiedSetupJson)
+        assertEquals("sender", parsedUnified.role)
+        assertEquals("1:123456789012:android:unified01234567", parsedUnified.instanceConfig.firebaseAppId)
+
+        val unifiedInstanceJson = """
+            {
+              "v": 1,
+              "relayUrl": "https://example.supabase.co/functions/v1/relay/",
+              "supabaseUrl": "https://example.supabase.co",
+              "supabasePublishableKey": "sb_publishable_example_public_key_12345",
+              "firebase": {
+                "apiKey": "AIzaSyExamplePublicApiKey1234567890",
+                "appId": "1:123456789012:android:unified01234567",
+                "senderId": "123456789012",
+                "projectId": "example-project-123"
+              }
+            }
+        """.trimIndent()
+        assertEquals(
+            "1:123456789012:android:unified01234567",
+            InstanceConfig.parseJson(unifiedInstanceJson).firebaseAppId
+        )
+
+        val legacyFlatSenderJson = """
+            {
+              "v": 1,
+              "role": "sender",
+              "relayUrl": "https://example.supabase.co/functions/v1/relay/",
+              "supabaseUrl": "https://example.supabase.co",
+              "supabasePublishableKey": "sb_publishable_example_public_key_12345",
+              "firebaseApiKey": "AIzaSyExamplePublicApiKey1234567890",
+              "senderAppId": "1:123456789012:android:legacy_sender_11",
+              "receiverAppId": "1:123456789012:android:legacy_recv_22",
+              "firebaseSenderId": "123456789012",
+              "firebaseProjectId": "example-project-123",
+              "inviteToken": "$invite"
+            }
+        """.trimIndent()
+        assertEquals(
+            "1:123456789012:android:legacy_sender_11",
+            SetupInvitePayload.parse(legacyFlatSenderJson, expectedRole = "sender").instanceConfig.firebaseAppId
+        )
+
+        val legacyNestedReceiverJson = """
+            {
+              "v": 1,
+              "role": "receiver",
+              "relayUrl": "https://example.supabase.co/functions/v1/relay/",
+              "supabaseUrl": "https://example.supabase.co",
+              "supabasePublishableKey": "sb_publishable_example_public_key_12345",
+              "firebase": {
+                "apiKey": "AIzaSyExamplePublicApiKey1234567890",
+                "senderAppId": "1:123456789012:android:legacy_sender_11",
+                "receiverAppId": "1:123456789012:android:legacy_recv_22",
+                "senderId": "123456789012",
+                "projectId": "example-project-123"
+              },
+              "inviteToken": "$invite"
+            }
+        """.trimIndent()
+        assertEquals(
+            "1:123456789012:android:legacy_recv_22",
+            SetupInvitePayload.parse(legacyNestedReceiverJson).instanceConfig.firebaseAppId
+        )
+
+        val missingAppIdJson = """
+            {
+              "v": 1,
+              "role": "sender",
+              "relayUrl": "https://example.supabase.co/functions/v1/relay/",
+              "supabaseUrl": "https://example.supabase.co",
+              "supabasePublishableKey": "sb_publishable_example_public_key_12345",
+              "firebaseApiKey": "AIzaSyExamplePublicApiKey1234567890",
+              "firebaseSenderId": "123456789012",
+              "firebaseProjectId": "example-project-123",
+              "inviteToken": "$invite"
+            }
+        """.trimIndent()
+        val missingErr = assertThrows(SetupConfigException::class.java) {
+            SetupInvitePayload.parse(missingAppIdJson)
+        }
+        assertEquals(SetupErrorKind.INVALID_FORMAT, missingErr.kind)
+    }
 }

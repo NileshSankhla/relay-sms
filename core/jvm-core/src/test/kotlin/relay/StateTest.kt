@@ -21,13 +21,24 @@ class StateTest {
         assertFalse(r.core.ready(r.peers.getValue("R").id))
         assertFalse(r.core.ready(r.peers.getValue("R").id))
     }
-    @Test fun roleLossClosesEvenIfRoleReturns(){
-        val r=Rig(who="A");open(r)
-        val peer=r.peers.getValue("R").id
-        r.clock.now=r.clock.now.copy(hasRole=false)
-        assertFalse(r.core.ready(peer))
-        r.clock.now=r.clock.now.copy(hasRole=true)
-        assertFalse(r.core.ready(peer))
+    @Test fun roleLossPausesGrantUntilRoleReturns(){
+        val dir=Files.createTempDirectory("relay-role-pause")
+        try{
+            val r=Rig(FileState(dir,true),who="A");open(r)
+            val peer=r.peers.getValue("R").id
+            r.clock.now=r.clock.now.copy(hasRole=false)
+            assertFalse(r.core.ready(peer))
+            r.clock.now=r.clock.now.copy(hasRole=true)
+            assertTrue(r.core.ready(peer))
+
+            r.clock.now=r.clock.now.copy(automatic=false)
+            assertFalse(r.core.ready(peer))
+            r.clock.now=r.clock.now.copy(automatic=true)
+            assertTrue(r.core.ready(peer))
+
+            val restarted=Protocol(r.local,r.vault,FileState(dir),r.clock,LazysodiumCrypto)
+            assertTrue(restarted.ready(peer))
+        }finally{dir.toFile().deleteRecursively()}
     }
     @Test fun exactMonotonicDeadline(){
         val r=Rig(who="A");open(r)
@@ -286,6 +297,8 @@ class StateTest {
         assertEquals("storage_or_key",r.core.verify("window",blob("close")))
         val restarted=Protocol(r.local,r.vault,store,r.clock,LazysodiumCrypto)
         assertFalse(restarted.isFailed)
+        assertTrue(restarted.ready(peer))
+        r.clock.at(T+300000)
         assertFalse(restarted.ready(peer))
     }
 
@@ -304,6 +317,109 @@ class StateTest {
         for(s in listOf(data.replace("close","open"),data.replace("1}","1,\"other\":0}"),
             data.replace("1}", "1," + '"' + "issued_at_ms" + '"' + ":2}"),data+"{}")){
             assertThrows(Exception::class.java){HttpsControlApi.parseControls(s.toByteArray())}
+        }
+    }
+
+    @Test fun timedGrant24hPersistsAcrossProcessRestartOnSameBootAndClosesOnReboot(){
+        val dir=Files.createTempDirectory("relay-24h-persist")
+        try{
+            val store=FileState(dir,true)
+            val s=Rig(store,who="A")
+            val r=Rig()
+            val windows=ReceiverWindows(r.local,r.vault,r.store,r.clock,LazysodiumCrypto,{T})
+            val req=windows.openOrExtend(s.local.id,MAX_TIMED_GRANT_MS)
+            assertEquals("accept",s.core.verify("window",req.blobHex.bytes()))
+            assertTrue(s.core.ready(r.local.id))
+
+            // Restart on same boot after 12 hours -> still active.
+            s.clock.at(T+12*60*60*1000L)
+            val restartedSameBoot=Protocol(s.local,s.vault,FileState(dir),s.clock,LazysodiumCrypto)
+            assertTrue(restartedSameBoot.ready(r.local.id))
+
+            // Restart after reboot -> timed grant fails closed.
+            val rebootClock=TestClock(ClockSample(T+12*60*60*1000L+5_000L,50L,"boot-2",true,true))
+            val restartedAfterReboot=Protocol(s.local,s.vault,FileState(dir),rebootClock,LazysodiumCrypto)
+            assertFalse(restartedAfterReboot.ready(r.local.id))
+        }finally{dir.toFile().deleteRecursively()}
+    }
+
+    @Test fun alwaysOnGrantSurvivesProcessRestartRebootAndClockJump(){
+        val dir=Files.createTempDirectory("relay-always-on-persist")
+        try{
+            val s=Rig(FileState(dir,true),who="A")
+            val r=Rig()
+            val windows=ReceiverWindows(r.local,r.vault,r.store,r.clock,LazysodiumCrypto,{T})
+            val alwaysOnReq=windows.openAlwaysOn(s.local.id)
+            assertEquals("accept",s.core.verify("window",alwaysOnReq.blobHex.bytes()))
+            assertTrue(s.core.ready(r.local.id))
+
+            // Survives process restart + reboot + >2s NTP wall-clock shift.
+            val rebootClock=TestClock(ClockSample(T+60_000L,50L,"boot-2",true,true))
+            val afterReboot=Protocol(s.local,s.vault,FileState(dir),rebootClock,LazysodiumCrypto)
+            assertTrue(afterReboot.ready(r.local.id))
+
+            // In-process >2s NTP wall jump recovers immediately when automatic = true.
+            rebootClock.now=rebootClock.now.copy(wall=rebootClock.now.wall+30_000L)
+            assertTrue(afterReboot.ready(r.local.id))
+
+            // Temporary loss of role/automatic time pauses without destroying, then resumes.
+            rebootClock.now=rebootClock.now.copy(hasRole=false)
+            assertFalse(afterReboot.ready(r.local.id))
+            rebootClock.now=rebootClock.now.copy(hasRole=true)
+            assertTrue(afterReboot.ready(r.local.id))
+
+            // Signed close removes active-grant/ permanently even across restarts.
+            r.clock.at(T+120_000L)
+            rebootClock.at(T+120_000L)
+            val closeReq=windows.close(s.local.id)
+            assertEquals("accept",afterReboot.verify("window",closeReq.blobHex.bytes()))
+            assertFalse(afterReboot.ready(r.local.id))
+            val afterCloseRestart=Protocol(s.local,s.vault,FileState(dir),rebootClock,LazysodiumCrypto)
+            assertFalse(afterCloseRestart.ready(r.local.id))
+        }finally{dir.toFile().deleteRecursively()}
+    }
+
+    @Test fun checkWindowAcceptsStaleAlwaysOnAndStaleTimedWithinServerTtlWhileEnforcingSeqAndCutoff(){
+        val s=Rig(who="A")
+        val r=Rig()
+        val windows=ReceiverWindows(r.local,r.vault,r.store,r.clock,LazysodiumCrypto,{T})
+
+        // Always-On issued at T, received by Sender 15 minutes later -> accepted!
+        val alwaysOnReq=windows.openAlwaysOn(s.local.id)
+        s.clock.at(T+15*60_000L)
+        assertEquals("accept",s.core.verify("window",alwaysOnReq.blobHex.bytes()))
+        assertTrue(s.core.ready(r.local.id))
+        assertEquals("old_seq",s.core.verify("window",alwaysOnReq.blobHex.bytes()))
+
+        // Timed 1h grant issued at T+15m, received 20m later (inside 30m window TTL) -> accepted!
+        r.clock.at(T+15*60_000L)
+        val timed1h=ReceiverWindows(r.local,r.vault,r.store,r.clock,LazysodiumCrypto,{T+15*60_000L}).openOrExtend(s.local.id,60*60_000L)
+        s.clock.at(T+35*60_000L)
+        assertEquals("accept",s.core.verify("window",timed1h.blobHex.bytes()))
+
+        // Timed 1h grant issued at T+15m received 31m later (> 30m TTL) -> rejected freshness.
+        val tooStaleTimed=ReceiverWindows(r.local,r.vault,r.store,r.clock,LazysodiumCrypto,{T+15*60_000L}).openOrExtend(s.local.id,60*60_000L)
+        s.clock.at(T+46*60_000L)
+        assertEquals("freshness",s.core.verify("window",tooStaleTimed.blobHex.bytes()))
+
+        // Cutoff blocks older Always-On issued before close control.
+        val staleAlwaysOn=ReceiverWindows(r.local,r.vault,r.store,r.clock,LazysodiumCrypto,{T+15*60_000L}).openAlwaysOn(s.local.id)
+        assertTrue(s.core.control(Control("6".repeat(32),"close",r.local.id,T+46*60_000L)))
+        assertEquals("cutoff",s.core.verify("window",staleAlwaysOn.blobHex.bytes()))
+    }
+
+    @Test fun grantAllowsUpTo24hAndAlwaysOnAndRejectsOver24h(){
+        val idA="1".repeat(32);val idB="2".repeat(32)
+        val g24=Grant("3".repeat(32),idA,idB,1uL,T,T+MAX_TIMED_GRANT_MS)
+        assertEquals(g24,Grant.unpack(g24.id,g24.packed()))
+        assertFalse(g24.isAlwaysOn)
+
+        val gAlways=Grant("4".repeat(32),idA,idB,2uL,T,ALWAYS_ON_EXPIRY)
+        assertEquals(gAlways,Grant.unpack(gAlways.id,gAlways.packed()))
+        assertTrue(gAlways.isAlwaysOn)
+
+        assertThrows(IllegalArgumentException::class.java){
+            Grant("5".repeat(32),idA,idB,3uL,T,T+MAX_TIMED_GRANT_MS+1L)
         }
     }
 

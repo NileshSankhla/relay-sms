@@ -125,8 +125,9 @@ class ReceiverModelsTest {
             store1.atomic { it["label/${sPeer.id}"] = "Sender-2" }
 
             val consent1 = ConsentStateModel(rPeer, store1, clock, LazysodiumCrypto, rProto1)
-            // Disallow invalid duration (e.g. 7 min).
+            // Disallow invalid durations (e.g. 7 min, 10 min).
             assertTrue(consent1.openOrExtendWithAuthenticatedKeys(sPeer.id, 7 * 60_000L, rVault, null).isFailure)
+            assertTrue(consent1.openOrExtendWithAuthenticatedKeys(sPeer.id, 10 * 60_000L, rVault, null).isFailure)
 
             // Open 15 min window while relay is unreachable -> persisted locally & queued in pending_win.
             val open1 = consent1.openOrExtendWithAuthenticatedKeys(
@@ -154,18 +155,23 @@ class ReceiverModelsTest {
             assertTrue(snapMid.isAnyWindowOpen)
             assertEquals(1, snapMid.openCount)
             assertEquals(5 * 60_000L, snapMid.peers.single().remainingMs)
-            assertEquals(20 * 60_000L, snapMid.peers.single().sessionRemainingMs)
-            // 5, 10, 15m extensions are allowed inside 20m remaining session budget.
-            assertEquals(listOf(300_000L, 600_000L, 900_000L), snapMid.peers.single().availableExtendDurationsMs)
+            assertFalse(snapMid.peers.single().isAlwaysOn)
+            assertFalse(snapMid.isAlwaysOnActive)
+            // 5m, 15m, 1h, 24h extensions are all allowed with 30m session cap removed.
+            assertEquals(
+                listOf(300_000L, 900_000L, 3_600_000L, 86_400_000L),
+                snapMid.peers.single().availableExtendDurationsMs
+            )
 
-            // Extend 15 min at T + 10m -> expires T + 25m (session ends T + 30m -> 20m left before extend, 5m after).
+            // Extend 15 min at T + 10m -> expires T + 25m, then extend 24h at T + 22m (past old 30m cap).
             val ext1 = consent2.openOrExtendWithAuthenticatedKeys(sPeer.id, 15 * 60_000L, rVault, fakeApi())
             assertTrue(ext1.isSuccess)
             clock.at(T + 22 * 60_000L)
+            val ext24h = consent2.openOrExtendWithAuthenticatedKeys(sPeer.id, 24 * 60 * 60_000L, rVault, fakeApi())
+            assertTrue(ext24h.isSuccess)
             val snapLater = consent2.snapshot()
-            // sessionRemaining = 8 min, so 10m and 15m extensions are filtered out!
-            assertEquals(listOf(300_000L), snapLater.peers.single().availableExtendDurationsMs)
-            assertTrue(consent2.openOrExtendWithAuthenticatedKeys(sPeer.id, 10 * 60_000L, rVault, fakeApi()).isFailure)
+            assertEquals(24 * 60 * 60_000L, snapLater.peers.single().remainingMs)
+            assertEquals(T + 22 * 60_000L + 24 * 60 * 60_000L, snapLater.soonestExpiryMs)
 
             // Close locally even without signing key -> immediately closed!
             val closeCode = consent2.closeWindow(sPeer.id, rVault, authedCloseKeys = null, api = null)
@@ -311,5 +317,171 @@ class ReceiverModelsTest {
         assertEquals(1, snap.fcmWakeCount)
         assertEquals(2, snap.openWindowsCount)
         assertTrue(snap.isRepairRequired)
+    }
+
+    @Test fun consentStateMachineSupportsAlwaysOnAndAckAcrossProcessRestart() {
+        val dir = Files.createTempDirectory("relay-consent-always-on")
+        try {
+            val rVault = testKeyWrapper()
+            val sVault = testKeyWrapper()
+            val store1 = FileState(dir, initialize = true)
+            val clock = TestClock(ClockSample(T, 10000L, "boot-1", true, true))
+            val rPeer = generateIdentity("20".repeat(16), "receiver", rVault, LazysodiumCrypto)
+            val sPeer = generateIdentity("10".repeat(16), "sender", sVault, LazysodiumCrypto)
+            val sStore = Memory()
+            val rProto1 = Protocol(rPeer, rVault, store1, clock, LazysodiumCrypto)
+            val sProto = Protocol(sPeer, sVault, sStore, clock, LazysodiumCrypto)
+
+            val sp = Pairing(PairQr(sPeer, rigOrigin, "Sender-AO", "0".repeat(32)), sStore, LazysodiumCrypto)
+            val rp = Pairing(PairQr(rPeer, rigOrigin, "Receiver-AO", "0".repeat(32)), store1, LazysodiumCrypto)
+            val q1 = sp.start()
+            val (q2, _) = rp.confirm(rp.inspect(q1.encode()).peer.fingerprint(LazysodiumCrypto))
+            sp.confirm(sp.inspect(q2.encode()).peer.fingerprint(LazysodiumCrypto))
+            store1.atomic { it["label/${sPeer.id}"] = "Sender-AO" }
+
+            val consent1 = ConsentStateModel(rPeer, store1, clock, LazysodiumCrypto, rProto1)
+            val sentSignals = mutableListOf<SignalRequest>()
+            val alwaysOnRes = consent1.openAlwaysOnWithAuthenticatedKeys(
+                sPeer.id,
+                rVault,
+                fakeApi(onSend = { sentSignals.add(it) })
+            )
+            assertTrue(alwaysOnRes.isSuccess)
+            assertEquals("accept", sProto.verify("window", sentSignals.single().blobHex.bytes()))
+
+            val snap1 = consent1.snapshot()
+            assertTrue(snap1.isAnyWindowOpen)
+            assertTrue(snap1.isAlwaysOnActive)
+            assertEquals(1, snap1.openCount)
+            assertNull(snap1.soonestExpiryMs)
+            assertTrue(snap1.peers.single().isAlwaysOn)
+            assertFalse(snap1.peers.single().ackReceived)
+
+            // Sender ack is accepted for Always-On grant.
+            val ack = sProto.acknowledgement(rPeer.id)!!
+            assertEquals("accept", rProto1.verify("ack", ack))
+            assertTrue(consent1.snapshot().peers.single().ackReceived)
+
+            // Survives process death even 48 hours later.
+            clock.at(T + 48 * 60 * 60_000L)
+            val store2 = FileState(dir, initialize = false)
+            val rProto2 = Protocol(rPeer, rVault, store2, clock, LazysodiumCrypto)
+            val consent2 = ConsentStateModel(rPeer, store2, clock, LazysodiumCrypto, rProto2)
+            val snap2 = consent2.snapshot()
+            assertTrue(snap2.isAlwaysOnActive)
+            assertTrue(snap2.peers.single().isAlwaysOn)
+            assertTrue(snap2.peers.single().ackReceived)
+
+            // Local close disables Always-On immediately.
+            assertEquals(ReceiverErrorCode.NONE, consent2.closeWindow(sPeer.id, rVault, null, null))
+            val snap3 = consent2.snapshot()
+            assertFalse(snap3.isAlwaysOnActive)
+            assertFalse(snap3.isAnyWindowOpen)
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun relayedFeedModelPreservesMultipleMessagesExtractsOtpCaps50Expires24hAndRoundTrips() {
+        var fakeWall = T
+        var changeCalls = 0
+        val feed = RelayedFeedModel(
+            senderLabelLookup = { if (it == "10".repeat(16)) "Sender-1" else "Sender-2" },
+            wallMsProvider = { fakeWall },
+            onChanged = { changeCalls++ }
+        )
+        assertTrue(feed.items().isEmpty())
+
+        // OTP extractor coverage.
+        assertEquals("482910", extractOtpCode("OTP 482910 for login"))
+        assertEquals("123456", extractOtpCode("G-123456 is your Google verification code."))
+        assertEquals("938471", extractOtpCode("Txn 2026-12-12 Rs. 5000 debited, code 938471"))
+        assertEquals("1234", extractOtpCode("PIN 1234"))
+        assertEquals("87654321", extractOtpCode("Use 87654321 to verify"))
+        assertNull(extractOtpCode("Hello world"))
+        assertNull(extractOtpCode("Call 1234567890 or +15550199"))
+
+        // Multiple distinct SMS delivered through real Protocol in the same Always-On window are all kept.
+        val rVault = testKeyWrapper()
+        val sVault = testKeyWrapper()
+        val rStore = Memory()
+        val sStore = Memory()
+        val clock = Clock { ClockSample(fakeWall, fakeWall - T + 10_000L, "boot-1", true, true) }
+        val rPeer = generateIdentity("20".repeat(16), "receiver", rVault, LazysodiumCrypto)
+        val sPeer = generateIdentity("10".repeat(16), "sender", sVault, LazysodiumCrypto)
+        val sp = Pairing(PairQr(sPeer, rigOrigin, "Sender-1", "0".repeat(32)), sStore, LazysodiumCrypto)
+        val rp = Pairing(PairQr(rPeer, rigOrigin, "Receiver-1", "0".repeat(32)), rStore, LazysodiumCrypto)
+        val q1 = sp.start()
+        val (q2, _) = rp.confirm(rp.inspect(q1.encode()).peer.fingerprint(LazysodiumCrypto))
+        sp.confirm(sp.inspect(q2.encode()).peer.fingerprint(LazysodiumCrypto))
+
+        val rProto = Protocol(rPeer, rVault, rStore, clock, LazysodiumCrypto)
+        val sProto = Protocol(sPeer, sVault, sStore, clock, LazysodiumCrypto)
+        val grant = ReceiverWindows(rPeer, rVault, rStore, clock, LazysodiumCrypto, { fakeWall }).openAlwaysOn(sPeer.id)
+        assertEquals("accept", sProto.verify("window", grant.blobHex.bytes()))
+        val builder = MessageBuilder(sPeer, sVault, sStore, sProto, clock, LazysodiumCrypto)
+
+        val texts = listOf(
+            "OTP 482910",
+            "G-123456 is your Google verification code.",
+            "Txn 2026-12-12 Rs. 5000 debited, code 938471"
+        )
+        for ((idx, body) in texts.withIndex()) {
+            fakeWall += idx * 1_000L
+            val built = builder.build(rPeer.id, "BANK-$idx", body).request!!
+            assertEquals("accept", rProto.receiveMessage(built.blobHex.bytes(), feed))
+        }
+        val current = feed.items()
+        assertEquals(3, current.size)
+        assertEquals(listOf("938471", "123456", "482910"), current.map { it.extractedCode })
+        assertFalse(current.first().toString().contains("938471"))
+        assertFalse(current.first().toString().contains("BANK"))
+
+        // Snapshot encoding is deterministic and round-trips cleanly.
+        val snapA = feed.encodeSnapshot()
+        val snapB = feed.encodeSnapshot()
+        assertEquals(snapA, snapB)
+        val restored = RelayedFeedModel({ "Sender-1" }, { fakeWall })
+        restored.restoreSnapshot(snapA)
+        assertEquals(current, restored.items())
+        assertThrows(IllegalArgumentException::class.java) { restored.restoreSnapshot("{invalid") }
+        assertEquals(3, restored.items().size)
+
+        // Cap at 50 items & expire at 24h.
+        for (i in 1..55) {
+            fakeWall += 10L
+            val msg = ReceivedMessage(
+                sPeer.id,
+                "%032x".format(i + 100),
+                "11".repeat(16),
+                fakeWall,
+                fakeWall + 300_000L,
+                0,
+                "ADDR".toByteArray(),
+                "Msg $i code ${1000 + i}".toByteArray()
+            )
+            feed.accept(msg)
+        }
+        assertEquals(50, feed.items().size)
+        assertEquals("Msg 55 code 1055", feed.items().first().bodyText)
+        assertEquals("Msg 6 code 1006", feed.items().last().bodyText)
+
+        // Advance to 1 ms before 24h expiry of the newest item -> newest still present; +1ms -> all expired.
+        val lastReceived = feed.items().first().receivedAtMs
+        fakeWall = lastReceived + 24 * 60 * 60_000L - 1L
+        assertEquals(1, feed.items().size)
+        fakeWall = lastReceived + 24 * 60 * 60_000L
+        assertTrue(feed.items().isEmpty())
+
+        // clearSender removes only the specified sender, clearAll removes all.
+        val s2 = "30".repeat(16)
+        feed.accept(ReceivedMessage(sPeer.id, "aa".repeat(16), "11".repeat(16), fakeWall, fakeWall + 60_000L, 0, "A".toByteArray(), "One 1111".toByteArray()))
+        feed.accept(ReceivedMessage(s2, "bb".repeat(16), "11".repeat(16), fakeWall, fakeWall + 60_000L, 0, "B".toByteArray(), "Two 2222".toByteArray()))
+        assertEquals(2, feed.items().size)
+        feed.clearSender(sPeer.id)
+        assertEquals(listOf(s2), feed.items().map { it.senderId })
+        feed.clearAll()
+        assertTrue(feed.items().isEmpty())
+        assertTrue(changeCalls > 0)
     }
 }

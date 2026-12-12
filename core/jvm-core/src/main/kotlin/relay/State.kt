@@ -191,9 +191,15 @@ class FileState(directory: Path, initialize: Boolean = false) : StateStore {
 
 data class Grant(val id: String,val sender: String,val receiver: String,val seq: ULong,
                  val issued: Long,val expires: Long,val closed: Long? = null) {
+    val isAlwaysOn: Boolean get() = expires == ALWAYS_ON_EXPIRY
+
     init {
         require(listOf(id,sender,receiver).all { hexField(it,16) } && sender != receiver && seq>0u)
-        require(issued in 0 until MAX_TIME && expires in 0 until MAX_TIME && expires-issued in 1..900000)
+        require(
+            issued in 0 until MAX_TIME &&
+                expires in 0 until MAX_TIME &&
+                ((expires - issued in 1..MAX_TIMED_GRANT_MS) || (expires == ALWAYS_ON_EXPIRY && issued < expires))
+        )
         require(closed == null || closed in 0 until MAX_TIME)
     }
     internal fun packed() = listOf(sender,receiver,seq,issued,expires,closed?:"").joinToString(":")
@@ -235,11 +241,16 @@ class GrantLedger(private val store: StateStore) {
         require(now in 0 until MAX_TIME)
         s.entries.removeIf { (k,v) ->
             when {
-                k.startsWith("grant/") -> Grant.unpack(k.substringAfter('/'),v).let { now > maxOf(it.expires,it.closed?:0)+1200000 }
+                k.startsWith("grant/") -> Grant.unpack(k.substringAfter('/'),v).let {
+                    if (it.isAlwaysOn) it.closed?.let { closedAt -> now > closedAt + 1200000 } ?: false
+                    else now > maxOf(it.expires,it.closed?:0)+1200000
+                }
                 k.startsWith("seen/") -> now>v.toLong()
                 else -> false
             }
         }
     }
 }
-internal const val MAX_TIME = 9007199254740992L
+const val MAX_TIME = 9007199254740992L
+const val ALWAYS_ON_EXPIRY = MAX_TIME - 1L
+const val MAX_TIMED_GRANT_MS = 24 * 60 * 60 * 1000L

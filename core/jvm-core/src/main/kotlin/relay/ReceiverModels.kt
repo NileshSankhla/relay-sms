@@ -1,6 +1,12 @@
 package relay
 
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import com.google.gson.stream.JsonWriter
 import java.io.IOException
+import java.io.StringReader
+import java.io.StringWriter
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 
@@ -309,7 +315,8 @@ data class PeerConsentView(
     val sessionRemainingMs: Long,
     val availableOpenDurationsMs: List<Long>,
     val availableExtendDurationsMs: List<Long>,
-    val ackReceived: Boolean
+    val ackReceived: Boolean,
+    val isAlwaysOn: Boolean = false
 )
 
 data class ConsentUiSnapshot(
@@ -318,12 +325,13 @@ data class ConsentUiSnapshot(
     val openCount: Int,
     val soonestExpiryMs: Long?,
     val isFailed: Boolean,
-    val isRepairRequired: Boolean
+    val isRepairRequired: Boolean,
+    val isAlwaysOnActive: Boolean = peers.any { it.isAlwaysOn }
 )
 
 /**
  * Pure R3 consent state machine backed directly by persisted [GrantLedger] entries in [store],
- * so process death preserves active window countdowns and 30-minute continuous session bounds.
+ * supporting timed windows (5m, 15m, 1h, 24h) and continuous Always-On grants across process restarts.
  */
 class ConsentStateModel(
     private val receiver: Peer,
@@ -333,8 +341,12 @@ class ConsentStateModel(
     private val protocol: Protocol
 ) {
     companion object {
-        const val SESSION_CAP_MS = 30 * 60 * 1000L
-        val ALLOWED_OPEN_DURATIONS_MS = listOf(5 * 60 * 1000L, 10 * 60 * 1000L, 15 * 60 * 1000L)
+        val ALLOWED_OPEN_DURATIONS_MS = listOf(
+            5 * 60 * 1000L,
+            15 * 60 * 1000L,
+            60 * 60 * 1000L,
+            24 * 60 * 60 * 1000L
+        )
     }
 
     init {
@@ -342,7 +354,7 @@ class ConsentStateModel(
     }
 
     fun snapshot(nowWall: Long = clock.sample().wall): ConsentUiSnapshot {
-        val (peers, grantsBySender, sessionStarts, ackGrants) = store.atomic { s ->
+        val (peers, latestGrantsBySender, ackGrants) = store.atomic { s ->
             val pList = s.entries.filter { it.key.startsWith("pin/") }.mapNotNull { (k, v) ->
                 val id = k.removePrefix("pin/")
                 val parts = v.split(':')
@@ -352,21 +364,17 @@ class ConsentStateModel(
                 } else null
             }.sortedBy { it.label.lowercase() }
 
-            val activeGrants = mutableMapOf<String, Grant>()
-            val starts = mutableMapOf<String, Long>()
+            val latestGrants = mutableMapOf<String, Grant>()
             val acks = mutableSetOf<String>()
 
             for ((k, v) in s) {
                 when {
                     k.startsWith("grant/") -> {
                         val g = Grant.unpack(k.removePrefix("grant/"), v)
-                        if (g.receiver == receiver.id && g.closed == null && nowWall < g.expires) {
-                            val prev = activeGrants[g.sender]
-                            if (prev == null || g.seq > prev.seq) activeGrants[g.sender] = g
+                        if (g.receiver == receiver.id) {
+                            val prev = latestGrants[g.sender]
+                            if (prev == null || g.seq > prev.seq) latestGrants[g.sender] = g
                         }
-                    }
-                    k.startsWith("session-start/") -> {
-                        v.toLongOrNull()?.let { starts[k.removePrefix("session-start/")] = it }
                     }
                     k.startsWith("ack/") -> {
                         // key format: ack/<sender>/<gid>/<seq>
@@ -375,30 +383,31 @@ class ConsentStateModel(
                     }
                 }
             }
-            Quad(pList, activeGrants, starts, acks)
+            Triple(pList, latestGrants, acks)
         }
 
         var openCount = 0
         var soonest: Long? = null
         val views = peers.map { p ->
-            val g = grantsBySender[p.id]
+            val g = latestGrantsBySender[p.id]?.takeIf { it.closed == null && nowWall < it.expires }
             if (g != null) {
                 openCount++
-                val rem = maxOf(0L, g.expires - nowWall)
-                val prevSoonest = soonest
-                soonest = if (prevSoonest == null) g.expires else minOf(prevSoonest, g.expires)
-                val sessionStart = sessionStarts[p.id]?.takeIf { it <= g.issued } ?: g.issued
-                val sessionRem = maxOf(0L, (sessionStart + SESSION_CAP_MS) - nowWall)
-                val extendDurations = ALLOWED_OPEN_DURATIONS_MS.filter { it <= sessionRem }
+                val alwaysOn = g.isAlwaysOn
+                val rem = if (alwaysOn) Long.MAX_VALUE else maxOf(0L, g.expires - nowWall)
+                if (!alwaysOn) {
+                    val prevSoonest = soonest
+                    soonest = if (prevSoonest == null) g.expires else minOf(prevSoonest, g.expires)
+                }
                 PeerConsentView(
                     peer = p,
                     isOpen = true,
                     activeGrantId = g.id,
                     remainingMs = rem,
-                    sessionRemainingMs = sessionRem,
+                    sessionRemainingMs = if (alwaysOn) Long.MAX_VALUE else MAX_TIMED_GRANT_MS,
                     availableOpenDurationsMs = emptyList(),
-                    availableExtendDurationsMs = extendDurations,
-                    ackReceived = "${p.id}/${g.id}" in ackGrants
+                    availableExtendDurationsMs = if (alwaysOn) emptyList() else ALLOWED_OPEN_DURATIONS_MS,
+                    ackReceived = "${p.id}/${g.id}" in ackGrants,
+                    isAlwaysOn = alwaysOn
                 )
             } else {
                 PeerConsentView(
@@ -406,10 +415,11 @@ class ConsentStateModel(
                     isOpen = false,
                     activeGrantId = null,
                     remainingMs = 0L,
-                    sessionRemainingMs = SESSION_CAP_MS,
+                    sessionRemainingMs = MAX_TIMED_GRANT_MS,
                     availableOpenDurationsMs = ALLOWED_OPEN_DURATIONS_MS,
                     availableExtendDurationsMs = emptyList(),
-                    ackReceived = false
+                    ackReceived = false,
+                    isAlwaysOn = false
                 )
             }
         }
@@ -419,13 +429,14 @@ class ConsentStateModel(
             openCount = openCount,
             soonestExpiryMs = soonest,
             isFailed = protocol.isFailed,
-            isRepairRequired = protocol.isRepairRequired
+            isRepairRequired = protocol.isRepairRequired,
+            isAlwaysOnActive = views.any { it.isAlwaysOn }
         )
     }
 
     /**
-     * Open or extend a consent window for [senderId] using an already biometric-authenticated [authedKeys].
-     * Enforces 5/10/15-minute discrete options and the 30-minute continuous session cap across process restarts.
+     * Open or extend a timed consent window (5m, 15m, 1h, 24h) for [senderId]
+     * using already biometric-authenticated [authedKeys].
      */
     fun openOrExtendWithAuthenticatedKeys(
         senderId: String,
@@ -435,8 +446,42 @@ class ConsentStateModel(
         random: SecureRandom = SecureRandom()
     ): Result<SignalRequest> {
         if (durationMs !in ALLOWED_OPEN_DURATIONS_MS) {
-            return Result.failure(IllegalArgumentException("Duration must be 5, 10, or 15 minutes"))
+            return Result.failure(IllegalArgumentException("Duration must be 5m, 15m, 1h, or 24h"))
         }
+        return openGrantWithAuthenticatedKeys(
+            senderId = senderId,
+            pendingExpiryFromWall = { now -> now + minOf(durationMs, 30 * 60_000L) },
+            authedKeys = authedKeys,
+            api = api,
+            random = random
+        ) { windows -> windows.openOrExtend(senderId, durationMs) }
+    }
+
+    /**
+     * Open a continuous Always-On (`type = 3`) grant for [senderId]
+     * using already biometric-authenticated [authedKeys].
+     */
+    fun openAlwaysOnWithAuthenticatedKeys(
+        senderId: String,
+        authedKeys: KeyWrapper,
+        api: DeviceApi?,
+        random: SecureRandom = SecureRandom()
+    ): Result<SignalRequest> = openGrantWithAuthenticatedKeys(
+        senderId = senderId,
+        pendingExpiryFromWall = { ALWAYS_ON_EXPIRY },
+        authedKeys = authedKeys,
+        api = api,
+        random = random
+    ) { windows -> windows.openAlwaysOn(senderId) }
+
+    private fun openGrantWithAuthenticatedKeys(
+        senderId: String,
+        pendingExpiryFromWall: (Long) -> Long,
+        authedKeys: KeyWrapper,
+        api: DeviceApi?,
+        random: SecureRandom,
+        issueFn: (ReceiverWindows) -> SignalRequest
+    ): Result<SignalRequest> {
         val sample = clock.sample()
         if (!sample.automatic || sample.wall !in 0 until MAX_TIME) {
             return Result.failure(IllegalStateException("CLOCK_OR_AUTOMATIC_TIME"))
@@ -444,24 +489,15 @@ class ConsentStateModel(
         val now = sample.wall
 
         val snap = snapshot(now)
-        val existing = snap.peers.find { it.peer.id == senderId }
-            ?: return Result.failure(IllegalStateException("PEER_NOT_PINNED"))
-
-        val sessionStart = if (existing.isOpen) {
-            if (durationMs > existing.sessionRemainingMs) {
-                return Result.failure(IllegalStateException("SESSION_CAP_REACHED"))
-            }
-            store.atomic { s -> s["session-start/$senderId"]?.toLongOrNull() ?: now }
-        } else {
-            store.atomic { s -> s["session-start/$senderId"] = now.toString() }
-            now
+        if (snap.peers.none { it.peer.id == senderId }) {
+            return Result.failure(IllegalStateException("PEER_NOT_PINNED"))
         }
 
-        val windows = ReceiverWindows(receiver, authedKeys, store, clock, crypto, { sessionStart }, random)
-        val unauthedFallbackWindows = ReceiverWindows(receiver, NoOpUnavailableKeyWrapper, store, clock, crypto, { sessionStart }, random)
+        val windows = ReceiverWindows(receiver, authedKeys, store, clock, crypto, { now }, random)
+        val unauthedFallbackWindows = ReceiverWindows(receiver, NoOpUnavailableKeyWrapper, store, clock, crypto, { now }, random)
 
         val signal = try {
-            windows.openOrExtend(senderId, durationMs)
+            issueFn(windows)
         } catch (inv: KeyInvalidatedException) {
             // Roll back local uncommitted open so UI never shows an un-signed ghost window.
             runCatching { unauthedFallbackWindows.closeLocal(senderId) }
@@ -479,7 +515,7 @@ class ConsentStateModel(
             return Result.failure(t)
         }
 
-        val pending = PendingWindowSignal(senderId, signal.clientMsgId, signal.blobHex, now + durationMs, isClose = false)
+        val pending = PendingWindowSignal(senderId, signal.clientMsgId, signal.blobHex, pendingExpiryFromWall(now), isClose = false)
         store.atomic { s -> s["pending_win/$senderId"] = pending.encode() }
         if (api != null) {
             try {
@@ -583,8 +619,6 @@ class ConsentStateModel(
         return sent
     }
 
-    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
-
     private object NoOpUnavailableKeyWrapper : KeyWrapper {
         override fun install(peer: Peer, signingSecret: ByteArray, boxSecret: ByteArray) {
             throw UnsupportedOperationException()
@@ -595,6 +629,285 @@ class ConsentStateModel(
         override fun <T> useBox(peer: Peer, operation: (ByteArray) -> T): T {
             throw SigningAuthRequiredException("Unavailable")
         }
+    }
+}
+
+private val OTP_CANDIDATE_RE = Regex("(?<![0-9])([0-9]{4,8})(?![0-9])")
+private val OTP_KEYWORD_RE = Regex("\\b(otp|code|pin|passcode|verification|verify|pass|token|secret|auth)\\b", RegexOption.IGNORE_CASE)
+private val CURRENCY_PREFIX_RE = Regex("(?:\\$|€|£|₹|¥|\\brs\\.?|\\binr|\\busd|\\beur)\\s*$", RegexOption.IGNORE_CASE)
+
+/** Extracts the most likely 4–8 digit verification code from an SMS body, ignoring phone numbers, dates, and currency amounts. */
+fun extractOtpCode(body: String): String? {
+    var bestCode: String? = null
+    var bestScore = Int.MIN_VALUE
+    var prevCandidateEnd = 0
+    for (match in OTP_CANDIDATE_RE.findAll(body)) {
+        val digits = match.groupValues[1]
+        val start = match.range.first
+        val end = match.range.last + 1
+        val prev = if (start > 0) body[start - 1] else null
+        val prev2 = if (start > 1) body[start - 2] else null
+        val next = if (end < body.length) body[end] else null
+        val next2 = if (end + 1 < body.length) body[end + 1] else null
+
+        val isDateOrTimePart = ((prev == '-' || prev == '/' || prev == ':') && prev2?.isDigit() == true) ||
+            ((next == '-' || next == '/' || next == ':') && next2?.isDigit() == true)
+        val isDecimalPart = (prev == '.' && prev2?.isDigit() == true) || (next == '.' && next2?.isDigit() == true)
+        val isPhonePrefix = prev == '+'
+        val beforeCurrency = body.substring(maxOf(0, start - 8), start)
+        val isCurrency = CURRENCY_PREFIX_RE.containsMatchIn(beforeCurrency)
+
+        if (isDateOrTimePart || isDecimalPart || isPhonePrefix || isCurrency) {
+            prevCandidateEnd = end
+            continue
+        }
+
+        val beforeWin = body.substring(maxOf(prevCandidateEnd, start - 28), start).substringAfterLast('\n')
+        val afterWin = body.substring(end, minOf(body.length, end + 28)).substringBefore('\n')
+        var score = if (digits.length == 6) 20 else 10
+        if (OTP_KEYWORD_RE.containsMatchIn(beforeWin)) score += 100
+        if (OTP_KEYWORD_RE.containsMatchIn(afterWin)) score += 60
+        if (score > bestScore) {
+            bestScore = score
+            bestCode = digits
+        }
+        prevCandidateEnd = end
+    }
+    return bestCode
+}
+
+data class RelayedMessageItem(
+    val messageId: String,
+    val senderId: String,
+    val senderLabel: String,
+    val createdAtMs: Long,
+    val receivedAtMs: Long,
+    val expiresAtMs: Long,
+    val addressText: String,
+    val bodyText: String,
+    val extractedCode: String?
+) {
+    override fun toString(): String =
+        "RelayedMessageItem(id=${messageId.take(8)}, sender=${senderId.take(8)}, receivedAtMs=$receivedAtMs, expiresAtMs=$expiresAtMs)"
+}
+
+/**
+ * Multi-SMS Receiver PlaintextSink retaining up to [maxItems] messages for [itemTtlMs] (default 24h)
+ * with deterministic JSON snapshot encoding/decoding for Keystore-encrypted persistence.
+ */
+class RelayedFeedModel(
+    private val senderLabelLookup: (String) -> String,
+    private val wallMsProvider: () -> Long,
+    private val maxItems: Int = DEFAULT_MAX_ITEMS,
+    private val itemTtlMs: Long = DEFAULT_ITEM_TTL_MS,
+    private val onChanged: () -> Unit = {}
+) : PlaintextSink {
+    companion object {
+        const val SNAPSHOT_VERSION = 1
+        const val DEFAULT_MAX_ITEMS = 50
+        const val DEFAULT_ITEM_TTL_MS = 24 * 60 * 60 * 1000L
+    }
+
+    init {
+        require(maxItems in 1..500) { "maxItems must be in 1..500" }
+        require(itemTtlMs > 0L) { "itemTtlMs must be positive" }
+    }
+
+    private val lock = Any()
+    private val entries = mutableListOf<RelayedMessageItem>()
+
+    override fun accept(message: ReceivedMessage) {
+        val body = strictText(message.body)
+        val addr = strictText(message.address)
+        val label = senderLabelLookup(message.senderId)
+        val nowWall = wallMsProvider()
+        val item = RelayedMessageItem(
+            messageId = message.messageId,
+            senderId = message.senderId,
+            senderLabel = label,
+            createdAtMs = message.createdAtMs,
+            receivedAtMs = nowWall,
+            expiresAtMs = nowWall + itemTtlMs,
+            addressText = addr,
+            bodyText = body,
+            extractedCode = extractOtpCode(body)
+        )
+        synchronized(lock) {
+            pruneLocked(nowWall)
+            entries.removeAll { it.messageId == item.messageId }
+            entries.add(0, item)
+            while (entries.size > maxItems) {
+                entries.removeAt(entries.lastIndex)
+            }
+        }
+        onChanged()
+    }
+
+    fun items(): List<RelayedMessageItem> = synchronized(lock) {
+        pruneLocked(wallMsProvider())
+        entries.toList()
+    }
+
+    fun pruneExpired(nowWallMs: Long = wallMsProvider()): Boolean {
+        val changed = synchronized(lock) { pruneLocked(nowWallMs) }
+        if (changed) onChanged()
+        return changed
+    }
+
+    fun clearSender(senderId: String) {
+        val changed = synchronized(lock) {
+            val pruned = pruneLocked(wallMsProvider())
+            val removed = entries.removeAll { it.senderId == senderId }
+            pruned || removed
+        }
+        if (changed) onChanged()
+    }
+
+    fun clearAll() {
+        val hadItems = synchronized(lock) {
+            val nonEmpty = entries.isNotEmpty()
+            entries.clear()
+            nonEmpty
+        }
+        if (hadItems) onChanged()
+    }
+
+    fun encodeSnapshot(): String {
+        val snapshotItems = synchronized(lock) {
+            pruneLocked(wallMsProvider())
+            entries.toList()
+        }
+        val sw = StringWriter()
+        JsonWriter(sw).use { w ->
+            w.beginObject()
+            w.name("v").value(SNAPSHOT_VERSION)
+            w.name("items").beginArray()
+            for (item in snapshotItems) {
+                w.beginObject()
+                w.name("messageId").value(item.messageId)
+                w.name("senderId").value(item.senderId)
+                w.name("senderLabel").value(item.senderLabel)
+                w.name("createdAtMs").value(item.createdAtMs)
+                w.name("receivedAtMs").value(item.receivedAtMs)
+                w.name("expiresAtMs").value(item.expiresAtMs)
+                w.name("addressText").value(item.addressText)
+                w.name("bodyText").value(item.bodyText)
+                w.name("extractedCode")
+                if (item.extractedCode != null) w.value(item.extractedCode) else w.nullValue()
+                w.endObject()
+            }
+            w.endArray()
+            w.endObject()
+        }
+        return sw.toString()
+    }
+
+    fun restoreSnapshot(encoded: String) {
+        val parsed = parseSnapshot(encoded)
+        val nowWall = wallMsProvider()
+        synchronized(lock) {
+            entries.clear()
+            val seenIds = HashSet<String>(parsed.size)
+            for (item in parsed) {
+                if (nowWall >= item.expiresAtMs) continue
+                if (!seenIds.add(item.messageId)) continue
+                entries.add(item)
+                if (entries.size >= maxItems) break
+            }
+        }
+        onChanged()
+    }
+
+    private fun pruneLocked(nowWall: Long): Boolean {
+        return entries.removeAll { nowWall >= it.expiresAtMs }
+    }
+
+    private fun parseSnapshot(encoded: String): List<RelayedMessageItem> {
+        return try {
+            JsonReader(StringReader(encoded)).use { r ->
+                r.strictness = Strictness.STRICT
+                var version: Int? = null
+                var items: List<RelayedMessageItem>? = null
+                r.beginObject()
+                while (r.hasNext()) {
+                    when (r.nextName()) {
+                        "v" -> {
+                            require(version == null && r.peek() == JsonToken.NUMBER)
+                            version = r.nextInt()
+                        }
+                        "items" -> {
+                            require(items == null && r.peek() == JsonToken.BEGIN_ARRAY)
+                            val list = mutableListOf<RelayedMessageItem>()
+                            r.beginArray()
+                            while (r.hasNext()) {
+                                list.add(readSnapshotItem(r))
+                            }
+                            r.endArray()
+                            items = list
+                        }
+                        else -> throw IllegalArgumentException("Unexpected feed snapshot field")
+                    }
+                }
+                r.endObject()
+                require(r.peek() == JsonToken.END_DOCUMENT && version == SNAPSHOT_VERSION && items != null)
+                items!!
+            }
+        } catch (e: IllegalArgumentException) {
+            throw e
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Invalid relayed feed snapshot")
+        }
+    }
+
+    private fun readSnapshotItem(r: JsonReader): RelayedMessageItem {
+        var messageId: String? = null
+        var senderId: String? = null
+        var senderLabel: String? = null
+        var createdAtMs: Long? = null
+        var receivedAtMs: Long? = null
+        var expiresAtMs: Long? = null
+        var addressText: String? = null
+        var bodyText: String? = null
+        var extractedCode: String? = null
+        var sawCode = false
+
+        r.beginObject()
+        while (r.hasNext()) {
+            when (r.nextName()) {
+                "messageId" -> { require(messageId == null && r.peek() == JsonToken.STRING); messageId = r.nextString() }
+                "senderId" -> { require(senderId == null && r.peek() == JsonToken.STRING); senderId = r.nextString() }
+                "senderLabel" -> { require(senderLabel == null && r.peek() == JsonToken.STRING); senderLabel = r.nextString() }
+                "createdAtMs" -> { require(createdAtMs == null && r.peek() == JsonToken.NUMBER); createdAtMs = r.nextLong() }
+                "receivedAtMs" -> { require(receivedAtMs == null && r.peek() == JsonToken.NUMBER); receivedAtMs = r.nextLong() }
+                "expiresAtMs" -> { require(expiresAtMs == null && r.peek() == JsonToken.NUMBER); expiresAtMs = r.nextLong() }
+                "addressText" -> { require(addressText == null && r.peek() == JsonToken.STRING); addressText = r.nextString() }
+                "bodyText" -> { require(bodyText == null && r.peek() == JsonToken.STRING); bodyText = r.nextString() }
+                "extractedCode" -> {
+                    require(!sawCode)
+                    sawCode = true
+                    if (r.peek() == JsonToken.NULL) {
+                        r.nextNull()
+                        extractedCode = null
+                    } else {
+                        require(r.peek() == JsonToken.STRING)
+                        extractedCode = r.nextString()
+                    }
+                }
+                else -> throw IllegalArgumentException("Unexpected item field")
+            }
+        }
+        r.endObject()
+
+        val mid = requireNotNull(messageId).also { require(hexField(it, 16)) }
+        val sid = requireNotNull(senderId).also { require(hexField(it, 16)) }
+        val lbl = requireNotNull(senderLabel)
+        val created = requireNotNull(createdAtMs).also { require(it in 0 until MAX_TIME) }
+        val received = requireNotNull(receivedAtMs).also { require(it in 0 until MAX_TIME) }
+        val expires = requireNotNull(expiresAtMs).also { require(it in received until MAX_TIME) }
+        val addr = requireNotNull(addressText)
+        val body = requireNotNull(bodyText)
+        require(extractedCode == null || (extractedCode.length in 4..8 && extractedCode.all { it in '0'..'9' }))
+        return RelayedMessageItem(mid, sid, lbl, created, received, expires, addr, body, extractedCode)
     }
 }
 
