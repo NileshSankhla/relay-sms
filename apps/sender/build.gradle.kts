@@ -143,7 +143,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.5.4")
 
     add("r8VerifyImplementation", "androidx.tracing:tracing:1.2.0")
     androidTestImplementation(testFixtures(project(":jvm-core")))
