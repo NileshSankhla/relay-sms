@@ -65,14 +65,15 @@ class ReceiverWindows(private val receiver: Peer, private val keys: KeyWrapper,
                 GrantLedger.closeIn(values,sender,issued)
                 values[pair] = sequence.toString()
             } else {
-                if (type == 1) {
-                    values.entries.filter { it.key.startsWith("grant/") }.forEach { entry ->
-                        val existing = Grant.unpack(entry.key.substringAfter('/'), entry.value)
-                        if (existing.sender == sender && existing.receiver == receiver.id &&
-                            existing.isAlwaysOn && existing.closed == null && issued <= existing.expires
-                        ) {
-                            entry.setValue(existing.copy(closed = issued).packed())
-                        }
+                // Close any prior unclosed grant whose expiry would outlive or tie the replacement
+                // (Always-On or longer/equal timed window) so GrantLedger.purge() cannot resurrect it.
+                values.entries.filter { it.key.startsWith("grant/") }.forEach { entry ->
+                    val existing = Grant.unpack(entry.key.substringAfter('/'), entry.value)
+                    if (existing.sender == sender && existing.receiver == receiver.id &&
+                        existing.closed == null && issued <= existing.expires &&
+                        (existing.isAlwaysOn || expires <= existing.expires)
+                    ) {
+                        entry.setValue(existing.copy(closed = issued).packed())
                     }
                 }
                 GrantLedger.recordIn(values,Grant(id.hex(),sender,receiver.id,sequence,issued,expires))

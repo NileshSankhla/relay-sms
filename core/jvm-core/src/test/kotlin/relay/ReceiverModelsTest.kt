@@ -484,4 +484,53 @@ class ReceiverModelsTest {
         assertTrue(feed.items().isEmpty())
         assertTrue(changeCalls > 0)
     }
+
+    @Test fun shorterTimedGrantDoesNotResurrectLongerTimedGrantAfterGrantLedgerPurge() {
+        val rVault = testKeyWrapper()
+        val sVault = testKeyWrapper()
+        val rStore = Memory()
+        val sStore = Memory()
+        val clock = TestClock(ClockSample(T, 10_000L, "boot-1", true, true))
+        val rPeer = generateIdentity("20".repeat(16), "receiver", rVault, LazysodiumCrypto)
+        val sPeer = generateIdentity("10".repeat(16), "sender", sVault, LazysodiumCrypto)
+        val sp = Pairing(PairQr(sPeer, rigOrigin, "Sender-1", "0".repeat(32)), sStore, LazysodiumCrypto)
+        val rp = Pairing(PairQr(rPeer, rigOrigin, "Receiver-1", "0".repeat(32)), rStore, LazysodiumCrypto)
+        val q1 = sp.start()
+        val (q2, _) = rp.confirm(rp.inspect(q1.encode()).peer.fingerprint(LazysodiumCrypto))
+        sp.confirm(sp.inspect(q2.encode()).peer.fingerprint(LazysodiumCrypto))
+        rStore.atomic { it["label/${sPeer.id}"] = "Sender-1" }
+
+        val rProto = Protocol(rPeer, rVault, rStore, clock, LazysodiumCrypto)
+        val sProto = Protocol(sPeer, sVault, sStore, clock, LazysodiumCrypto)
+        val consent = ConsentStateModel(rPeer, rStore, clock, LazysodiumCrypto, rProto)
+
+        val sent = mutableListOf<SignalRequest>()
+        val open24h = consent.openOrExtendWithAuthenticatedKeys(
+            sPeer.id,
+            MAX_TIMED_GRANT_MS,
+            rVault,
+            fakeApi(onSend = { sent.add(it) })
+        )
+        assertTrue(open24h.isSuccess)
+        assertEquals("accept", sProto.verify("window", sent.single().blobHex.bytes()))
+        assertTrue(consent.snapshot().isAnyWindowOpen)
+
+        // Replace 24h (seq=1) with 5m (seq=2) at T+1s; do not deliver seq=2 to sender.
+        clock.at(T + 1_000L)
+        assertTrue(consent.openOrExtendWithAuthenticatedKeys(sPeer.id, 5 * 60_000L, rVault, fakeApi()).isSuccess)
+
+        // Purge after seq=2 expires + 20m retention window (T+26m).
+        val afterPurge = T + 26 * 60_000L
+        clock.at(afterPurge)
+        GrantLedger(rStore).purge(afterPurge)
+
+        val snapAfterPurge = consent.snapshot()
+        assertFalse(snapAfterPurge.isAnyWindowOpen)
+        assertEquals(0, snapAfterPurge.openCount)
+        assertFalse(snapAfterPurge.peers.single().isOpen)
+
+        val msgUnderSeq1 = MessageBuilder(sPeer, sVault, sStore, sProto, clock, LazysodiumCrypto)
+            .build(rPeer.id, "BANK", "STALE_SEQ1").request!!
+        assertEquals("consent", rProto.verify("msg", msgUnderSeq1.blobHex.bytes()))
+    }
 }

@@ -187,4 +187,26 @@ class ReceiverWindowTest {
         assertEquals("accept", s.core.verify("window", signedClose.blobHex.bytes()))
         assertFalse(s.core.ready(r.local.id))
     }
+
+    @Test fun shorterTimedGrantClosesSupersededLongerTimedGrantAcrossPurge() {
+        val r = Rig()
+        val s = Rig(who = "A")
+        val issuer = receiver(r)
+        val grant24h = issuer.openOrExtend(senderId, MAX_TIMED_GRANT_MS)
+        assertEquals("accept", s.core.verify("window", grant24h.blobHex.bytes()))
+
+        // Replace 24h grant (seq=1) with 5m grant (seq=2) at T+1s; do not deliver seq=2 to s.
+        r.clock.at(T + 1_000L)
+        issuer.openOrExtend(senderId, 300_000L)
+
+        // Purge past seq=2 expiry + 20m grace window (T + 26m).
+        val afterPurge = T + 26 * 60_000L
+        r.clock.at(afterPurge)
+        s.clock.at(afterPurge)
+        GrantLedger(r.store).purge(afterPurge)
+
+        val msgUnderSeq1 = MessageBuilder(s.local, s.vault, s.store, s.core, s.clock, LazysodiumCrypto)
+            .build(r.local.id, "BANK", "RESURRECTED").request!!
+        assertEquals("consent", r.core.verify("msg", msgUnderSeq1.blobHex.bytes()))
+    }
 }
