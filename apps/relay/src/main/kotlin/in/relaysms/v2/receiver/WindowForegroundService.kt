@@ -13,8 +13,38 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import relay.ConsentUiSnapshot
+
+internal data class WindowServiceSyncState(
+    val running: Boolean = false,
+    val openWindowsCount: Int = 0,
+    val hasTimedOpen: Boolean = false,
+    val isAlwaysOnActive: Boolean = false
+)
+
+internal object WindowServicePolicy {
+    fun hasTimedOpenWindow(snapshot: ConsentUiSnapshot): Boolean =
+        snapshot.peers.any { it.isOpen && !it.isAlwaysOn }
+
+    fun pollIntervalSeconds(hasTimedOpen: Boolean): Long =
+        if (hasTimedOpen) WindowForegroundService.TIMED_POLL_INTERVAL_SECONDS
+        else WindowForegroundService.ALWAYS_ON_POLL_INTERVAL_SECONDS
+
+    fun shouldStartOrUpdate(
+        current: WindowServiceSyncState,
+        openWindowsCount: Int,
+        hasTimedOpen: Boolean,
+        isAlwaysOnActive: Boolean
+    ): Boolean {
+        if (openWindowsCount <= 0) return false
+        return !current.running ||
+            current.openWindowsCount != openWindowsCount ||
+            current.hasTimedOpen != hasTimedOpen ||
+            current.isAlwaysOnActive != isAlwaysOnActive
+    }
+}
 
 /**
  * Foreground service maintaining a non-dismissible indicator while any receiver consent window
@@ -36,12 +66,12 @@ class WindowForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Notifications.ensureChannels(this)
         if (AndroidRoleStore(applicationContext).mode() != AppMode.RECEIVER) {
-            startForegroundCompat(1, false)
+            startForegroundCompat(1, hasTimedOpen = false, isAlwaysOnActive = false)
             stopSelfCleanly()
             return START_NOT_STICKY
         }
         if (intent?.action == Notifications.ACTION_CLOSE_ALL_WINDOWS) {
-            startForegroundCompat(1, false)
+            startForegroundCompat(1, hasTimedOpen = false, isAlwaysOnActive = false)
             scheduler.execute {
                 runtime.closeAllWindowsLocally()
                 stopSelfCleanly()
@@ -51,26 +81,32 @@ class WindowForegroundService : Service() {
 
         val snap = runtime.consentSnapshot()
         if (!snap.isAnyWindowOpen) {
-            startForegroundCompat(1, false)
+            startForegroundCompat(1, hasTimedOpen = false, isAlwaysOnActive = false)
             stopSelfCleanly()
             return START_NOT_STICKY
         }
 
-        val hasTimedOpen = snap.peers.any { it.isOpen && !it.isAlwaysOn }
-        startForegroundCompat(snap.openCount, snap.isAlwaysOnActive)
-        scheduleNextPoll(if (hasTimedOpen) TIMED_POLL_INTERVAL_SECONDS else ALWAYS_ON_POLL_INTERVAL_SECONDS)
+        val hasTimedOpen = WindowServicePolicy.hasTimedOpenWindow(snap)
+        startForegroundCompat(snap.openCount, hasTimedOpen, snap.isAlwaysOnActive)
+        scheduleNextPoll(WindowServicePolicy.pollIntervalSeconds(hasTimedOpen))
         return START_STICKY
     }
 
-    private fun startForegroundCompat(openCount: Int, isAlwaysOnActive: Boolean) {
-        val notif = Notifications.buildWindowNotification(this, openCount, isAlwaysOnActive)
+    private fun startForegroundCompat(openCount: Int, hasTimedOpen: Boolean, isAlwaysOnActive: Boolean) {
+        val notif = Notifications.buildWindowNotification(this, openCount, isAlwaysOnActive, hasTimedOpen)
         startForeground(
             Notifications.NOTIF_ID_WINDOW,
             notif,
             ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
         )
-        running.set(true)
-        lastAlwaysOnFlag.set(isAlwaysOnActive)
+        syncState.set(
+            WindowServiceSyncState(
+                running = true,
+                openWindowsCount = openCount,
+                hasTimedOpen = hasTimedOpen,
+                isAlwaysOnActive = isAlwaysOnActive
+            )
+        )
     }
 
     private fun scheduleNextPoll(delaySeconds: Long) {
@@ -97,20 +133,25 @@ class WindowForegroundService : Service() {
                         if (!snap.isAnyWindowOpen) {
                             stopSelfCleanly()
                         } else {
-                            lastAlwaysOnFlag.set(snap.isAlwaysOnActive)
+                            val hasTimedOpen = WindowServicePolicy.hasTimedOpenWindow(snap)
+                            syncState.set(
+                                WindowServiceSyncState(
+                                    running = true,
+                                    openWindowsCount = snap.openCount,
+                                    hasTimedOpen = hasTimedOpen,
+                                    isAlwaysOnActive = snap.isAlwaysOnActive
+                                )
+                            )
                             getSystemService(NotificationManager::class.java)?.notify(
                                 Notifications.NOTIF_ID_WINDOW,
                                 Notifications.buildWindowNotification(
                                     applicationContext,
                                     snap.openCount,
-                                    snap.isAlwaysOnActive
+                                    snap.isAlwaysOnActive,
+                                    hasTimedOpen
                                 )
                             )
-                            val hasTimedOpen = snap.peers.any { it.isOpen && !it.isAlwaysOn }
-                            scheduleNextPoll(
-                                if (hasTimedOpen) TIMED_POLL_INTERVAL_SECONDS
-                                else ALWAYS_ON_POLL_INTERVAL_SECONDS
-                            )
+                            scheduleNextPoll(WindowServicePolicy.pollIntervalSeconds(hasTimedOpen))
                         }
                     }
                 },
@@ -122,7 +163,7 @@ class WindowForegroundService : Service() {
 
     private fun stopSelfCleanly() {
         synchronized(lock) {
-            running.set(false)
+            syncState.set(WindowServiceSyncState())
             pollTask?.cancel(false)
             pollTask = null
         }
@@ -132,7 +173,7 @@ class WindowForegroundService : Service() {
 
     override fun onDestroy() {
         synchronized(lock) {
-            running.set(false)
+            syncState.set(WindowServiceSyncState())
             pollTask?.cancel(true)
             pollTask = null
         }
@@ -144,24 +185,35 @@ class WindowForegroundService : Service() {
         private const val TAG = "RelayWindowFGS"
         const val TIMED_POLL_INTERVAL_SECONDS = 15L
         const val ALWAYS_ON_POLL_INTERVAL_SECONDS = 60L
-        private val running = AtomicBoolean(false)
-        private val lastAlwaysOnFlag = AtomicBoolean(false)
+        private val syncState = AtomicReference(WindowServiceSyncState())
         private val pollCount = AtomicInteger(0)
 
-        fun isRunning(): Boolean = running.get()
+        fun isRunning(): Boolean = syncState.get().running
 
         fun pollTickCount(): Int = pollCount.get()
+
+        fun syncServiceForOpenWindows(context: Context, snapshot: ConsentUiSnapshot) {
+            syncServiceForOpenWindows(
+                context = context,
+                openWindowsCount = snapshot.openCount,
+                hasTimedOpen = WindowServicePolicy.hasTimedOpenWindow(snapshot),
+                isAlwaysOnActive = snapshot.isAlwaysOnActive
+            )
+        }
 
         fun syncServiceForOpenWindows(
             context: Context,
             openWindowsCount: Int,
+            hasTimedOpen: Boolean = false,
             isAlwaysOnActive: Boolean = false
         ) {
             if (AndroidRoleStore(context).mode() != AppMode.RECEIVER || openWindowsCount <= 0) {
+                syncState.set(WindowServiceSyncState())
                 runCatching { context.stopService(Intent(context, WindowForegroundService::class.java)) }
                 return
             }
-            if (!running.get() || lastAlwaysOnFlag.get() != isAlwaysOnActive) {
+            val current = syncState.get()
+            if (WindowServicePolicy.shouldStartOrUpdate(current, openWindowsCount, hasTimedOpen, isAlwaysOnActive)) {
                 runCatching {
                     context.startForegroundService(Intent(context, WindowForegroundService::class.java))
                 }

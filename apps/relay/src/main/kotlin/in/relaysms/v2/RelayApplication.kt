@@ -35,16 +35,11 @@ class RelayApplication : Application() {
                 }
                 val phase = runtime.reloadHealthCheck()
                 if (phase == RuntimePhase.READY || phase == RuntimePhase.BIOMETRIC_BLOCKED) {
-                    val consent = runtime.consentSnapshot()
-                    WindowForegroundService.syncServiceForOpenWindows(
-                        this,
-                        consent.openCount,
-                        consent.isAlwaysOnActive
-                    )
+                    WindowForegroundService.syncServiceForOpenWindows(this, runtime.consentSnapshot())
                 }
             }
             AppMode.UNCONFIGURED -> {
-                WindowForegroundService.syncServiceForOpenWindows(this, 0, false)
+                WindowForegroundService.syncServiceForOpenWindows(this, 0, hasTimedOpen = false, isAlwaysOnActive = false)
                 Notifications.cancelCodeNotification(this)
             }
         }

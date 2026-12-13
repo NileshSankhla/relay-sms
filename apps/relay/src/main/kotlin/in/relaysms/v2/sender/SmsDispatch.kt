@@ -17,7 +17,6 @@ import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import android.telephony.SubscriptionManager
 import androidx.activity.ComponentActivity
-import com.google.android.mms.ContentType
 import com.klinker.android.send_message.Message
 import com.klinker.android.send_message.MmsReceivedReceiver
 import com.klinker.android.send_message.Settings
@@ -44,6 +43,8 @@ internal fun isSenderModeActive(context: Context): Boolean =
  * Pure intent parser for `sms:`, `smsto:`, `mms:`, `mmsto:` SENDTO/VIEW/SEND intents.
  */
 object SmsIntentParser {
+    internal const val ACTION_RESPOND_VIA_MESSAGE = "android.intent.action.RESPOND_VIA_MESSAGE"
+    private const val TEXT_PLAIN_MIME = "text/plain"
     private val SMS_MMS_SCHEMES = setOf("sms", "smsto", "mms", "mmsto")
     private const val MAX_RECIPIENT_LENGTH = 100
 
@@ -76,53 +77,97 @@ object SmsIntentParser {
         return bodyParam to rawRecipients
     }
 
-    fun parse(intent: Intent?): Pair<String, String>? {
-        if (intent == null) return null
-        return when (intent.action) {
-            Intent.ACTION_SENDTO, Intent.ACTION_VIEW -> {
+    internal fun parseIntentParts(
+        action: String?,
+        scheme: String?,
+        schemeSpecificPart: String?,
+        query: String?,
+        mimeType: String?,
+        extraAddress: String?,
+        extraEmail: String?,
+        extraSmsBody: String?,
+        extraText: String?
+    ): Pair<String, String>? {
+        return when (action) {
+            Intent.ACTION_SENDTO, Intent.ACTION_VIEW, ACTION_RESPOND_VIA_MESSAGE -> {
                 val uriParsed = parseSmsUriParts(
-                    scheme = intent.data?.scheme,
-                    schemeSpecificPart = intent.data?.schemeSpecificPart,
-                    query = intent.data?.query
+                    scheme = scheme,
+                    schemeSpecificPart = schemeSpecificPart,
+                    query = query
                 )
-                val recipients = parseRecipients(intent, uriParsed?.second)
-                val body = extractBodyFromIntent(intent, uriParsed?.first).orEmpty()
+                val recipients = parseRecipientParts(extraAddress, extraEmail, uriParsed?.second)
+                val allowExtraText =
+                    action == ACTION_RESPOND_VIA_MESSAGE || TEXT_PLAIN_MIME.equals(mimeType, ignoreCase = true)
+                val body = extractBodyParts(
+                    extraSmsBody = extraSmsBody,
+                    uriBodyFallback = uriParsed?.first,
+                    extraText = extraText,
+                    allowExtraText = allowExtraText
+                ).orEmpty()
                 body to recipients
             }
             Intent.ACTION_SEND -> {
-                val body = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-                val address = intent.getStringExtra("address").orEmpty()
+                val body = extraText.orEmpty()
+                val address = parseRecipientParts(extraAddress, extraEmail, fallbackUriRecipients = null)
                 body to address
             }
             else -> null
         }
     }
 
+    fun parse(intent: Intent?): Pair<String, String>? {
+        if (intent == null) return null
+        val uri = intent.data
+        return parseIntentParts(
+            action = intent.action,
+            scheme = uri?.scheme,
+            schemeSpecificPart = uri?.schemeSpecificPart,
+            query = uri?.query,
+            mimeType = intent.type,
+            extraAddress = intent.getStringExtra("address"),
+            extraEmail = intent.getStringExtra(Intent.EXTRA_EMAIL),
+            extraSmsBody = intent.getStringExtra("sms_body"),
+            extraText = intent.getStringExtra(Intent.EXTRA_TEXT)
+        )
+    }
+
     fun parseRecipients(intent: Intent, fallbackUriRecipients: String? = null): String {
-        val extraAddress = intent.getStringExtra("address")
-        val extraEmail = intent.getStringExtra(Intent.EXTRA_EMAIL)
+        val uriFallback = fallbackUriRecipients ?: parseSmsUriParts(
+            intent.data?.scheme,
+            intent.data?.schemeSpecificPart,
+            intent.data?.query
+        )?.second
+        return parseRecipientParts(
+            extraAddress = intent.getStringExtra("address"),
+            extraEmail = intent.getStringExtra(Intent.EXTRA_EMAIL),
+            fallbackUriRecipients = uriFallback
+        )
+    }
+
+    private fun parseRecipientParts(
+        extraAddress: String?,
+        extraEmail: String?,
+        fallbackUriRecipients: String?
+    ): String {
         val rawList = when {
             !extraAddress.isNullOrEmpty() -> listOf(extraAddress)
             !extraEmail.isNullOrEmpty() -> listOf(extraEmail)
             !fallbackUriRecipients.isNullOrEmpty() -> fallbackUriRecipients.split(';')
-            else -> parseSmsUriParts(
-                intent.data?.scheme,
-                intent.data?.schemeSpecificPart,
-                intent.data?.query
-            )?.second?.split(';').orEmpty()
+            else -> emptyList()
         }
         return rawList.filter { it.isNotBlank() && it.length < MAX_RECIPIENT_LENGTH }.joinToString(";")
     }
 
-    private fun extractBodyFromIntent(intent: Intent, uriBodyFallback: String?): String? {
-        val smsBody = intent.getStringExtra("sms_body")
+    private fun extractBodyParts(
+        extraSmsBody: String?,
+        uriBodyFallback: String?,
+        extraText: String?,
+        allowExtraText: Boolean
+    ): String? {
+        val smsBody = extraSmsBody?.takeIf { it.isNotEmpty() }
         val uriBody = uriBodyFallback?.takeIf { it.isNotEmpty() }
-        val extraText = if (ContentType.TEXT_PLAIN.equals(intent.type, ignoreCase = true)) {
-            intent.getStringExtra(Intent.EXTRA_TEXT)
-        } else {
-            null
-        }
-        return smsBody ?: uriBody ?: extraText
+        val textBody = if (allowExtraText) extraText?.takeIf { it.isNotEmpty() } else null
+        return smsBody ?: uriBody ?: textBody
     }
 }
 

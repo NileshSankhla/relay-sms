@@ -43,6 +43,7 @@ import `in`.relaysms.v2.receiver.ReceiverTab
 import `in`.relaysms.v2.receiver.RelaySyncWorker
 import `in`.relaysms.v2.receiver.RuntimePhase
 import `in`.relaysms.v2.receiver.WindowForegroundService
+import `in`.relaysms.v2.receiver.WindowServicePolicy
 import `in`.relaysms.v2.sender.ComposeSmsActivity
 import `in`.relaysms.v2.sender.ContactSuggestion
 import `in`.relaysms.v2.sender.ConversationSummary
@@ -59,7 +60,9 @@ import `in`.relaysms.v2.sender.ThreadMessage
 import `in`.relaysms.v2.ui.OnboardingScreen
 import `in`.relaysms.v2.ui.RelayTheme
 import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import relay.InstanceConfig
 import relay.PairingUiState
 import relay.ReceiverErrorCode
@@ -161,11 +164,9 @@ class MainActivity : ComponentActivity() {
             receiverRuntime.setOnCodeClearedListener {
                 Notifications.cancelCodeNotification(applicationContext)
             }
-            val consent = receiverRuntime.consentSnapshot()
             WindowForegroundService.syncServiceForOpenWindows(
                 applicationContext,
-                consent.openCount,
-                consent.isAlwaysOnActive
+                receiverRuntime.consentSnapshot()
             )
         } else if (appMode == AppMode.SENDER) {
             RelaySenderRuntime.initializeApp(applicationContext)
@@ -208,6 +209,9 @@ class MainActivity : ComponentActivity() {
                         AppMode.RECEIVER -> {
                             var phase by remember(stateGeneration) { mutableStateOf(receiverRuntime.phase()) }
                             var consent by remember(stateGeneration) { mutableStateOf(receiverRuntime.consentSnapshot()) }
+                            var consentCapturedAtMs by remember(stateGeneration) {
+                                mutableLongStateOf(System.currentTimeMillis())
+                            }
                             var feedItems by remember(stateGeneration) { mutableStateOf(receiverRuntime.currentFeed()) }
                             var pairingUi by remember(stateGeneration) {
                                 mutableStateOf(receiverRuntime.pairingUiModel()?.state() ?: PairingUiState.Idle)
@@ -218,18 +222,28 @@ class MainActivity : ComponentActivity() {
 
                             DisposableEffect(receiverRuntime) {
                                 val listener = {
-                                    runOnUiThread {
-                                        phase = receiverRuntime.phase()
-                                        consent = receiverRuntime.consentSnapshot()
-                                        feedItems = receiverRuntime.currentFeed()
-                                        pairingUi = receiverRuntime.pairingUiModel()?.state() ?: PairingUiState.Idle
-                                        peers = receiverRuntime.pairedPeers()
-                                        status = receiverRuntime.statusSnapshot()
-                                        WindowForegroundService.syncServiceForOpenWindows(
-                                            applicationContext,
-                                            consent.openCount,
-                                            consent.isAlwaysOnActive
-                                        )
+                                    ioExecutor.execute {
+                                        val nextPhase = receiverRuntime.phase()
+                                        val nextConsent = receiverRuntime.consentSnapshot()
+                                        val capturedAt = System.currentTimeMillis()
+                                        val nextFeed = receiverRuntime.currentFeed()
+                                        val nextPairingUi =
+                                            receiverRuntime.pairingUiModel()?.state() ?: PairingUiState.Idle
+                                        val nextPeers = receiverRuntime.pairedPeers()
+                                        val nextStatus = receiverRuntime.statusSnapshot()
+                                        runOnUiThread {
+                                            phase = nextPhase
+                                            consent = nextConsent
+                                            consentCapturedAtMs = capturedAt
+                                            feedItems = nextFeed
+                                            pairingUi = nextPairingUi
+                                            peers = nextPeers
+                                            status = nextStatus
+                                            WindowForegroundService.syncServiceForOpenWindows(
+                                                applicationContext,
+                                                nextConsent
+                                            )
+                                        }
                                     }
                                 }
                                 receiverRuntime.addChangeListener(listener)
@@ -240,33 +254,67 @@ class MainActivity : ComponentActivity() {
                                 val obs = LifecycleEventObserver { _, event ->
                                     if (event == Lifecycle.Event.ON_RESUME && appMode == AppMode.RECEIVER) {
                                         refreshPermissionsState()
-                                        phase = receiverRuntime.reloadHealthCheck()
-                                        consent = receiverRuntime.consentSnapshot()
-                                        feedItems = receiverRuntime.currentFeed()
-                                        pairingUi = receiverRuntime.pairingUiModel()?.state() ?: PairingUiState.Idle
-                                        peers = receiverRuntime.pairedPeers()
-                                        status = receiverRuntime.statusSnapshot()
-                                        if (feedItems.isNotEmpty()) {
-                                            Notifications.cancelCodeNotification(applicationContext)
+                                        ioExecutor.execute {
+                                            val nextPhase = receiverRuntime.reloadHealthCheck()
+                                            val nextConsent = receiverRuntime.consentSnapshot()
+                                            val capturedAt = System.currentTimeMillis()
+                                            val nextFeed = receiverRuntime.currentFeed()
+                                            val nextPairingUi =
+                                                receiverRuntime.pairingUiModel()?.state() ?: PairingUiState.Idle
+                                            val nextPeers = receiverRuntime.pairedPeers()
+                                            val nextStatus = receiverRuntime.statusSnapshot()
+                                            if (nextFeed.isNotEmpty()) {
+                                                Notifications.cancelCodeNotification(applicationContext)
+                                            }
+                                            WindowForegroundService.syncServiceForOpenWindows(
+                                                applicationContext,
+                                                nextConsent
+                                            )
+                                            runOnUiThread {
+                                                phase = nextPhase
+                                                consent = nextConsent
+                                                consentCapturedAtMs = capturedAt
+                                                feedItems = nextFeed
+                                                pairingUi = nextPairingUi
+                                                peers = nextPeers
+                                                status = nextStatus
+                                            }
                                         }
-                                        WindowForegroundService.syncServiceForOpenWindows(
-                                            applicationContext,
-                                            consent.openCount,
-                                            consent.isAlwaysOnActive
-                                        )
                                     }
                                 }
                                 lifecycleOwner.lifecycle.addObserver(obs)
                                 onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
                             }
 
-                            LaunchedEffect(consent.isAnyWindowOpen, feedItems.isNotEmpty()) {
-                                while (consent.isAnyWindowOpen || feedItems.isNotEmpty()) {
+                            val hasTimedOpen = WindowServicePolicy.hasTimedOpenWindow(consent)
+                            LaunchedEffect(hasTimedOpen, feedItems.isNotEmpty(), consentCapturedAtMs) {
+                                if (!hasTimedOpen && feedItems.isEmpty()) return@LaunchedEffect
+                                while (true) {
                                     delay(1_000L)
-                                    nowWallMs = System.currentTimeMillis()
-                                    consent = receiverRuntime.consentSnapshot()
-                                    receiverRuntime.feedModel().pruneExpired()
-                                    feedItems = receiverRuntime.currentFeed()
+                                    val now = System.currentTimeMillis()
+                                    nowWallMs = now
+                                    val elapsedSinceConsent = maxOf(0L, now - consentCapturedAtMs)
+                                    val timedBoundaryReached = hasTimedOpen && consent.peers.any { peer ->
+                                        peer.isOpen && !peer.isAlwaysOn && peer.remainingMs <= elapsedSinceConsent
+                                    }
+                                    if (timedBoundaryReached) {
+                                        val refreshed = withContext(Dispatchers.IO) {
+                                            receiverRuntime.consentSnapshot()
+                                        }
+                                        consent = refreshed
+                                        consentCapturedAtMs = System.currentTimeMillis()
+                                        WindowForegroundService.syncServiceForOpenWindows(
+                                            applicationContext,
+                                            refreshed
+                                        )
+                                    }
+                                    if (feedItems.any { it.expiresAtMs <= now }) {
+                                        val updatedFeed = withContext(Dispatchers.IO) {
+                                            receiverRuntime.feedModel().pruneExpired()
+                                            receiverRuntime.currentFeed()
+                                        }
+                                        feedItems = updatedFeed
+                                    }
                                 }
                             }
 
@@ -278,6 +326,7 @@ class MainActivity : ComponentActivity() {
                                 lastUiError = lastUiError,
                                 selectedTab = receiverTab,
                                 nowWallMs = nowWallMs,
+                                consentCapturedAtMs = consentCapturedAtMs,
                                 hasCameraPermission = hasCameraPermission,
                                 hasNotificationPermission = hasNotifPermission,
                                 consent = consent,
@@ -309,7 +358,12 @@ class MainActivity : ComponentActivity() {
                                     ioExecutor.execute {
                                         receiverRuntime.closeAllWindowsLocally()
                                         runOnUiThread {
-                                            WindowForegroundService.syncServiceForOpenWindows(applicationContext, 0, false)
+                                            WindowForegroundService.syncServiceForOpenWindows(
+                                                applicationContext,
+                                                0,
+                                                hasTimedOpen = false,
+                                                isAlwaysOnActive = false
+                                            )
                                             stateGeneration++
                                         }
                                     }
@@ -317,7 +371,12 @@ class MainActivity : ComponentActivity() {
                                 onConfirmResetForRePair = {
                                     ioExecutor.execute {
                                         receiverRuntime.resetAllStateForRePair()
-                                        WindowForegroundService.syncServiceForOpenWindows(applicationContext, 0, false)
+                                        WindowForegroundService.syncServiceForOpenWindows(
+                                            applicationContext,
+                                            0,
+                                            hasTimedOpen = false,
+                                            isAlwaysOnActive = false
+                                        )
                                         runOnUiThread {
                                             lastUiError = null
                                             receiverTab = ReceiverTab.WINDOWS
@@ -343,12 +402,17 @@ class MainActivity : ComponentActivity() {
                                     busy = true
                                     ioExecutor.execute {
                                         val res = receiverRuntime.confirmPairingOnRelay()
+                                        val nextPairingUi = receiverRuntime.pairingUiModel()?.state() ?: PairingUiState.Idle
+                                        val nextPeers = receiverRuntime.pairedPeers()
+                                        val nextConsent = receiverRuntime.consentSnapshot()
+                                        val capturedAt = System.currentTimeMillis()
                                         runOnUiThread {
                                             busy = false
                                             lastUiError = if (res.succeeded) null else res.errorCode
-                                            pairingUi = receiverRuntime.pairingUiModel()?.state() ?: PairingUiState.Idle
-                                            peers = receiverRuntime.pairedPeers()
-                                            consent = receiverRuntime.consentSnapshot()
+                                            pairingUi = nextPairingUi
+                                            peers = nextPeers
+                                            consent = nextConsent
+                                            consentCapturedAtMs = capturedAt
                                         }
                                     }
                                 },
@@ -385,10 +449,14 @@ class MainActivity : ComponentActivity() {
                                     busy = true
                                     ioExecutor.execute {
                                         receiverRuntime.syncNow(fromPushWake = false)
+                                        val nextFeed = receiverRuntime.currentFeed()
+                                        val nextConsent = receiverRuntime.consentSnapshot()
+                                        val capturedAt = System.currentTimeMillis()
                                         runOnUiThread {
                                             busy = false
-                                            feedItems = receiverRuntime.currentFeed()
-                                            consent = receiverRuntime.consentSnapshot()
+                                            feedItems = nextFeed
+                                            consent = nextConsent
+                                            consentCapturedAtMs = capturedAt
                                         }
                                     }
                                 },
@@ -972,15 +1040,11 @@ class MainActivity : ComponentActivity() {
                 busy = true
                 ioExecutor.execute {
                     val res = receiverRuntime.openOrExtendWindow(senderId, durationMs, authedCipher)
+                    val snap = receiverRuntime.consentSnapshot()
                     runOnUiThread {
                         busy = false
                         lastUiError = res.exceptionOrNull()?.let { BiometricCryptoHelper.errorCodeFromThrowable(it) }
-                        val snap = receiverRuntime.consentSnapshot()
-                        WindowForegroundService.syncServiceForOpenWindows(
-                            applicationContext,
-                            snap.openCount,
-                            snap.isAlwaysOnActive
-                        )
+                        WindowForegroundService.syncServiceForOpenWindows(applicationContext, snap)
                         if (receiverRuntime.hasPendingWindowSignals()) {
                             RelaySyncWorker.scheduleOneShotRetry(applicationContext)
                         }
@@ -1014,15 +1078,11 @@ class MainActivity : ComponentActivity() {
                 busy = true
                 ioExecutor.execute {
                     val res = receiverRuntime.openAlwaysOn(senderId, authedCipher)
+                    val snap = receiverRuntime.consentSnapshot()
                     runOnUiThread {
                         busy = false
                         lastUiError = res.exceptionOrNull()?.let { BiometricCryptoHelper.errorCodeFromThrowable(it) }
-                        val snap = receiverRuntime.consentSnapshot()
-                        WindowForegroundService.syncServiceForOpenWindows(
-                            applicationContext,
-                            snap.openCount,
-                            snap.isAlwaysOnActive
-                        )
+                        WindowForegroundService.syncServiceForOpenWindows(applicationContext, snap)
                         if (receiverRuntime.hasPendingWindowSignals()) {
                             RelaySyncWorker.scheduleOneShotRetry(applicationContext)
                         }
@@ -1041,13 +1101,9 @@ class MainActivity : ComponentActivity() {
         // Immediate local grant closure & feed clear without requiring biometric prompt.
         ioExecutor.execute {
             receiverRuntime.closeWindowLocally(senderId)
+            val snap = receiverRuntime.consentSnapshot()
             runOnUiThread {
-                val snap = receiverRuntime.consentSnapshot()
-                WindowForegroundService.syncServiceForOpenWindows(
-                    applicationContext,
-                    snap.openCount,
-                    snap.isAlwaysOnActive
-                )
+                WindowForegroundService.syncServiceForOpenWindows(applicationContext, snap)
                 val cipher = runCatching { receiverRuntime.prepareSigningCipher() }.getOrNull() ?: return@runOnUiThread
                 BiometricCryptoHelper.authenticateStrongWithCipher(
                     activity = this,

@@ -65,7 +65,8 @@ object Notifications {
     fun buildWindowNotification(
         context: Context,
         openWindowsCount: Int,
-        isAlwaysOnActive: Boolean = false
+        isAlwaysOnActive: Boolean = false,
+        hasTimedOpen: Boolean = false
     ): Notification {
         ensureChannels(context)
         val launchIntent = Intent(context, MainActivity::class.java).apply {
@@ -90,7 +91,7 @@ object Notifications {
             if (isAlwaysOnActive) R.string.notif_window_title_always_on
             else R.string.notif_window_title_timed
         )
-        val body = if (isAlwaysOnActive) {
+        val body = if (isAlwaysOnActive && !hasTimedOpen) {
             context.getString(R.string.notif_window_always_on_body)
         } else {
             context.resources.getQuantityString(R.plurals.notif_window_body, openWindowsCount, openWindowsCount)

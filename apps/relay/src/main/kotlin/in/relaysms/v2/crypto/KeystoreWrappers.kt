@@ -143,7 +143,14 @@ object RoleResetHelper {
      */
     fun resetAllAndSwitchRole(context: Context) {
         val appContext = context.applicationContext ?: context
-        runCatching { WindowForegroundService.syncServiceForOpenWindows(appContext, 0, false) }
+        runCatching {
+            WindowForegroundService.syncServiceForOpenWindows(
+                appContext,
+                0,
+                hasTimedOpen = false,
+                isAlwaysOnActive = false
+            )
+        }
         runCatching { Notifications.cancelCodeNotification(appContext) }
         runCatching { RelaySyncWorker.cancelAll(appContext) }
         runCatching { RelaySenderFlushWorker.cancelAll(appContext) }

@@ -128,7 +128,8 @@ fun ReceiverAppRoot(
     onClearFeedNow: () -> Unit,
     onSyncNow: () -> Unit,
     onCheckHealth: () -> Unit,
-    onRefreshPushToken: () -> Unit
+    onRefreshPushToken: () -> Unit,
+    consentCapturedAtMs: Long = nowWallMs
 ) {
     var askResetRole by remember { mutableStateOf(false) }
 
@@ -327,6 +328,8 @@ fun ReceiverAppRoot(
                         )
                         ReceiverTab.WINDOWS -> WindowsTab(
                             consent = consent,
+                            nowWallMs = nowWallMs,
+                            consentCapturedAtMs = consentCapturedAtMs,
                             busy = busy,
                             onSyncNow = onSyncNow,
                             onOpenOrExtend = onOpenOrExtend,
@@ -766,6 +769,8 @@ private fun RelayedMessageCard(
 @Composable
 private fun WindowsTab(
     consent: ConsentUiSnapshot,
+    nowWallMs: Long,
+    consentCapturedAtMs: Long,
     busy: Boolean,
     onSyncNow: () -> Unit,
     onOpenOrExtend: (String, Long) -> Unit,
@@ -796,9 +801,11 @@ private fun WindowsTab(
                 )
             }
         } else {
+            val elapsedSinceSnapshotMs = maxOf(0L, nowWallMs - consentCapturedAtMs)
             for (peerView in consent.peers) {
                 SenderConsentCard(
                     view = peerView,
+                    elapsedSinceSnapshotMs = elapsedSinceSnapshotMs,
                     busy = busy,
                     onOpenOrExtend = onOpenOrExtend,
                     onToggleAlwaysOn = onToggleAlwaysOn,
@@ -813,6 +820,7 @@ private fun WindowsTab(
 @Composable
 private fun SenderConsentCard(
     view: PeerConsentView,
+    elapsedSinceSnapshotMs: Long,
     busy: Boolean,
     onOpenOrExtend: (String, Long) -> Unit,
     onToggleAlwaysOn: (String, Boolean) -> Unit,
@@ -836,9 +844,14 @@ private fun SenderConsentCard(
             ) {
                 Text(view.peer.label, style = MaterialTheme.typography.titleMedium)
                 if (view.isOpen) {
+                    val liveRemainingMs = if (view.isAlwaysOn) {
+                        view.remainingMs
+                    } else {
+                        maxOf(0L, view.remainingMs - elapsedSinceSnapshotMs)
+                    }
                     Text(
                         text = if (view.isAlwaysOn) stringResource(R.string.windows_status_always_on)
-                        else stringResource(R.string.windows_status_open_fmt, formatRemainingDuration(view.remainingMs)),
+                        else stringResource(R.string.windows_status_open_fmt, formatRemainingDuration(liveRemainingMs)),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.testTag("consent_open_timer_${view.peer.id}")

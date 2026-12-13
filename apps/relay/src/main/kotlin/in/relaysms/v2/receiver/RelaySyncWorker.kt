@@ -51,11 +51,9 @@ class RelaySyncWorker(
         }
 
         val outcome = runtime.syncNow(fromPushWake = false)
-        val snap = runtime.consentSnapshot()
         WindowForegroundService.syncServiceForOpenWindows(
             applicationContext,
-            snap.openCount,
-            snap.isAlwaysOnActive
+            runtime.consentSnapshot()
         )
         if (outcome.deliveredOtp) {
             val newest = runtime.currentFeed().firstOrNull()

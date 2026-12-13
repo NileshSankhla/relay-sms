@@ -53,21 +53,17 @@ class MessagingService : FirebaseMessagingService() {
         }
         val phase = runtime.reloadHealthCheck()
         if (phase == RuntimePhase.READY || phase == RuntimePhase.BIOMETRIC_BLOCKED) {
-            val snap = runtime.consentSnapshot()
             WindowForegroundService.syncServiceForOpenWindows(
                 applicationContext,
-                snap.openCount,
-                snap.isAlwaysOnActive
+                runtime.consentSnapshot()
             )
         }
         if (phase != RuntimePhase.READY) return
 
         val outcome = runtime.syncNow(fromPushWake = true)
-        val afterSnap = runtime.consentSnapshot()
         WindowForegroundService.syncServiceForOpenWindows(
             applicationContext,
-            afterSnap.openCount,
-            afterSnap.isAlwaysOnActive
+            runtime.consentSnapshot()
         )
         if (outcome.deliveredOtp) {
             val newest = runtime.currentFeed().firstOrNull()

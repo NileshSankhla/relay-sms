@@ -2,6 +2,8 @@ package `in`.relaysms.v2
 
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
 import android.view.WindowManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +21,7 @@ import `in`.relaysms.v2.crypto.ClipboardSecurityHelper
 import `in`.relaysms.v2.receiver.ReceiverAppRoot
 import `in`.relaysms.v2.receiver.ReceiverTab
 import `in`.relaysms.v2.receiver.RuntimePhase
+import `in`.relaysms.v2.sender.SmsIntentParser
 import `in`.relaysms.v2.sender.isSenderModeActive
 import `in`.relaysms.v2.ui.RelayTheme
 import org.junit.Assert.assertEquals
@@ -181,5 +184,16 @@ class RelayAppInstrumentedTest {
         composeRule.onNodeWithTag("feed_clear_all_btn").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("feed_empty_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun respondViaMessageRealIntentParsesRecipientAndBodyWithoutMimeType() {
+        val quickReply = Intent(
+            SmsIntentParser.ACTION_RESPOND_VIA_MESSAGE,
+            Uri.parse("smsto:+15550001234")
+        ).apply {
+            putExtra(Intent.EXTRA_TEXT, "Can't talk right now")
+        }
+        assertEquals("Can't talk right now" to "+15550001234", SmsIntentParser.parse(quickReply))
     }
 }
