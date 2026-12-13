@@ -36,6 +36,14 @@ class RelayAppLogicTest {
             query = "body=Hello%20World"
         )
         assertEquals("Hello World" to "+15551234567;+15559876543", parsed)
+
+        val percentAndPlus = SmsIntentParser.parseSmsUriParts(
+            scheme = "sms",
+            schemeSpecificPart = "%2B15550001234,+15557654321?body=1%2B1%20%E2%82%AC%20+tag",
+            query = "body=1%2B1%20%E2%82%AC%20+tag"
+        )
+        assertEquals("1+1 € +tag" to "+15550001234;+15557654321", percentAndPlus)
+        assertEquals("+1555%ZZ", SmsIntentParser.decodeUriPercentComponent("+1555%ZZ"))
         assertNull(SmsIntentParser.parseSmsUriParts("https", "//example.com", null))
     }
 

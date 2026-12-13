@@ -25,8 +25,8 @@ import `in`.relaysms.v2.MainActivity
 import `in`.relaysms.v2.config.AndroidRoleStore
 import `in`.relaysms.v2.config.AppMode
 import `in`.relaysms.v2.receiver.Notifications
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.URLDecoder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -48,6 +48,32 @@ object SmsIntentParser {
     private val SMS_MMS_SCHEMES = setOf("sms", "smsto", "mms", "mmsto")
     private const val MAX_RECIPIENT_LENGTH = 100
 
+    internal fun decodeUriPercentComponent(value: String): String {
+        if ('%' !in value) return value
+        val out = ByteArrayOutputStream(value.length)
+        var i = 0
+        while (i < value.length) {
+            val ch = value[i]
+            if (ch == '%' && i + 2 < value.length) {
+                val hi = value[i + 1].digitToIntOrNull(16)
+                val lo = value[i + 2].digitToIntOrNull(16)
+                if (hi != null && lo != null) {
+                    out.write((hi shl 4) or lo)
+                    i += 3
+                    continue
+                }
+            }
+            if (ch.isHighSurrogate() && i + 1 < value.length && value[i + 1].isLowSurrogate()) {
+                out.write(value.substring(i, i + 2).toByteArray(Charsets.UTF_8))
+                i += 2
+            } else {
+                out.write(value.substring(i, i + 1).toByteArray(Charsets.UTF_8))
+                i += 1
+            }
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
+    }
+
     fun parseSmsUriParts(
         scheme: String?,
         schemeSpecificPart: String?,
@@ -59,20 +85,14 @@ object SmsIntentParser {
             ?.firstOrNull()
             ?.replace(';', ',')
             ?.split(',')
-            ?.map { URLDecoder.decode(it, "UTF-8").trim() }
+            ?.map { decodeUriPercentComponent(it).trim() }
             ?.filter { it.isNotBlank() && it.length < MAX_RECIPIENT_LENGTH }
             ?.joinToString(";")
             .orEmpty()
         val bodyParam = query
             ?.split("&")
             ?.firstOrNull { it.startsWith("body=") }
-            ?.let {
-                try {
-                    URLDecoder.decode(it.removePrefix("body="), "UTF-8")
-                } catch (_: Exception) {
-                    null
-                }
-            }
+            ?.let { decodeUriPercentComponent(it.removePrefix("body=")) }
             .orEmpty()
         return bodyParam to rawRecipients
     }

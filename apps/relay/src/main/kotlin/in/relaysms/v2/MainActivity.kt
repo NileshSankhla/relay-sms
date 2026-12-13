@@ -207,45 +207,57 @@ class MainActivity : ComponentActivity() {
                         }
 
                         AppMode.RECEIVER -> {
-                            var phase by remember(stateGeneration) { mutableStateOf(receiverRuntime.phase()) }
-                            var consent by remember(stateGeneration) { mutableStateOf(receiverRuntime.consentSnapshot()) }
-                            var consentCapturedAtMs by remember(stateGeneration) {
+                            var phase by remember { mutableStateOf(receiverRuntime.phase()) }
+                            var consent by remember { mutableStateOf(receiverRuntime.consentSnapshot()) }
+                            var consentCapturedAtMs by remember {
                                 mutableLongStateOf(System.currentTimeMillis())
                             }
-                            var feedItems by remember(stateGeneration) { mutableStateOf(receiverRuntime.currentFeed()) }
-                            var pairingUi by remember(stateGeneration) {
+                            var feedItems by remember { mutableStateOf(receiverRuntime.currentFeed()) }
+                            var pairingUi by remember {
                                 mutableStateOf(receiverRuntime.pairingUiModel()?.state() ?: PairingUiState.Idle)
                             }
-                            var peers by remember(stateGeneration) { mutableStateOf(receiverRuntime.pairedPeers()) }
-                            var status by remember(stateGeneration) { mutableStateOf(receiverRuntime.statusSnapshot()) }
+                            var peers by remember { mutableStateOf(receiverRuntime.pairedPeers()) }
+                            var status by remember { mutableStateOf(receiverRuntime.statusSnapshot()) }
                             var nowWallMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-                            DisposableEffect(receiverRuntime) {
-                                val listener = {
-                                    ioExecutor.execute {
-                                        val nextPhase = receiverRuntime.phase()
-                                        val nextConsent = receiverRuntime.consentSnapshot()
-                                        val capturedAt = System.currentTimeMillis()
-                                        val nextFeed = receiverRuntime.currentFeed()
-                                        val nextPairingUi =
-                                            receiverRuntime.pairingUiModel()?.state() ?: PairingUiState.Idle
-                                        val nextPeers = receiverRuntime.pairedPeers()
-                                        val nextStatus = receiverRuntime.statusSnapshot()
-                                        runOnUiThread {
-                                            phase = nextPhase
-                                            consent = nextConsent
-                                            consentCapturedAtMs = capturedAt
-                                            feedItems = nextFeed
-                                            pairingUi = nextPairingUi
-                                            peers = nextPeers
-                                            status = nextStatus
-                                            WindowForegroundService.syncServiceForOpenWindows(
-                                                applicationContext,
-                                                nextConsent
-                                            )
-                                        }
+                            fun refreshReceiverAsync(reloadHealth: Boolean = false) {
+                                ioExecutor.execute {
+                                    val nextPhase =
+                                        if (reloadHealth) receiverRuntime.reloadHealthCheck()
+                                        else receiverRuntime.phase()
+                                    val nextConsent = receiverRuntime.consentSnapshot()
+                                    val capturedAt = System.currentTimeMillis()
+                                    val nextFeed = receiverRuntime.currentFeed()
+                                    val nextPairingUi =
+                                        receiverRuntime.pairingUiModel()?.state() ?: PairingUiState.Idle
+                                    val nextPeers = receiverRuntime.pairedPeers()
+                                    val nextStatus = receiverRuntime.statusSnapshot()
+                                    if (reloadHealth && nextFeed.isNotEmpty()) {
+                                        Notifications.cancelCodeNotification(applicationContext)
+                                    }
+                                    WindowForegroundService.syncServiceForOpenWindows(
+                                        applicationContext,
+                                        nextConsent
+                                    )
+                                    runOnUiThread {
+                                        phase = nextPhase
+                                        consent = nextConsent
+                                        consentCapturedAtMs = capturedAt
+                                        feedItems = nextFeed
+                                        pairingUi = nextPairingUi
+                                        peers = nextPeers
+                                        status = nextStatus
+                                        nowWallMs = capturedAt
                                     }
                                 }
+                            }
+
+                            LaunchedEffect(receiverRuntime, stateGeneration) {
+                                refreshReceiverAsync(reloadHealth = false)
+                            }
+
+                            DisposableEffect(receiverRuntime) {
+                                val listener = { refreshReceiverAsync(reloadHealth = false) }
                                 receiverRuntime.addChangeListener(listener)
                                 onDispose { receiverRuntime.removeChangeListener(listener) }
                             }
@@ -254,32 +266,7 @@ class MainActivity : ComponentActivity() {
                                 val obs = LifecycleEventObserver { _, event ->
                                     if (event == Lifecycle.Event.ON_RESUME && appMode == AppMode.RECEIVER) {
                                         refreshPermissionsState()
-                                        ioExecutor.execute {
-                                            val nextPhase = receiverRuntime.reloadHealthCheck()
-                                            val nextConsent = receiverRuntime.consentSnapshot()
-                                            val capturedAt = System.currentTimeMillis()
-                                            val nextFeed = receiverRuntime.currentFeed()
-                                            val nextPairingUi =
-                                                receiverRuntime.pairingUiModel()?.state() ?: PairingUiState.Idle
-                                            val nextPeers = receiverRuntime.pairedPeers()
-                                            val nextStatus = receiverRuntime.statusSnapshot()
-                                            if (nextFeed.isNotEmpty()) {
-                                                Notifications.cancelCodeNotification(applicationContext)
-                                            }
-                                            WindowForegroundService.syncServiceForOpenWindows(
-                                                applicationContext,
-                                                nextConsent
-                                            )
-                                            runOnUiThread {
-                                                phase = nextPhase
-                                                consent = nextConsent
-                                                consentCapturedAtMs = capturedAt
-                                                feedItems = nextFeed
-                                                pairingUi = nextPairingUi
-                                                peers = nextPeers
-                                                status = nextStatus
-                                            }
-                                        }
+                                        refreshReceiverAsync(reloadHealth = true)
                                     }
                                 }
                                 lifecycleOwner.lifecycle.addObserver(obs)
@@ -301,8 +288,10 @@ class MainActivity : ComponentActivity() {
                                         val refreshed = withContext(Dispatchers.IO) {
                                             receiverRuntime.consentSnapshot()
                                         }
+                                        val refreshedAt = System.currentTimeMillis()
                                         consent = refreshed
-                                        consentCapturedAtMs = System.currentTimeMillis()
+                                        consentCapturedAtMs = refreshedAt
+                                        nowWallMs = refreshedAt
                                         WindowForegroundService.syncServiceForOpenWindows(
                                             applicationContext,
                                             refreshed
@@ -479,27 +468,46 @@ class MainActivity : ComponentActivity() {
                         }
 
                         AppMode.SENDER -> {
-                            var phase by remember(stateGeneration) { mutableStateOf(senderRuntime.phase()) }
-                            var status by remember(stateGeneration) { mutableStateOf(senderRuntime.statusSnapshot()) }
-                            var settingsSnap by remember(stateGeneration) { mutableStateOf(senderRuntime.settings().snapshot()) }
-                            var peerGrants by remember(stateGeneration) { mutableStateOf(senderRuntime.peerGrantViews()) }
-                            var pairingState by remember(stateGeneration) {
+                            var phase by remember { mutableStateOf(senderRuntime.phase()) }
+                            var status by remember { mutableStateOf(senderRuntime.statusSnapshot()) }
+                            var settingsSnap by remember { mutableStateOf(senderRuntime.settings().snapshot()) }
+                            var peerGrants by remember { mutableStateOf(senderRuntime.peerGrantViews()) }
+                            var pairingState by remember {
                                 mutableStateOf(senderRuntime.pairingModel()?.state() ?: SenderPairingUiState.Idle)
                             }
-                            var paired by remember(stateGeneration) { mutableStateOf(senderRuntime.pairedReceivers()) }
+                            var paired by remember { mutableStateOf(senderRuntime.pairedReceivers()) }
                             var nowWallMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-                            DisposableEffect(senderRuntime) {
-                                val listener = {
+                            fun refreshSenderAsync(reloadHealth: Boolean = false) {
+                                ioExecutor.execute {
+                                    val nextPhase =
+                                        if (reloadHealth) senderRuntime.reloadHealthCheck()
+                                        else senderRuntime.phase()
+                                    val nextStatus = senderRuntime.statusSnapshot()
+                                    val nextSettings = senderRuntime.settings().snapshot()
+                                    val nextPeerGrants = senderRuntime.peerGrantViews()
+                                    val nextPairing =
+                                        senderRuntime.pairingModel()?.state() ?: SenderPairingUiState.Idle
+                                    val nextPaired = senderRuntime.pairedReceivers()
+                                    val now = System.currentTimeMillis()
                                     runOnUiThread {
-                                        phase = senderRuntime.phase()
-                                        status = senderRuntime.statusSnapshot()
-                                        settingsSnap = senderRuntime.settings().snapshot()
-                                        peerGrants = senderRuntime.peerGrantViews()
-                                        pairingState = senderRuntime.pairingModel()?.state() ?: SenderPairingUiState.Idle
-                                        paired = senderRuntime.pairedReceivers()
+                                        phase = nextPhase
+                                        status = nextStatus
+                                        settingsSnap = nextSettings
+                                        peerGrants = nextPeerGrants
+                                        pairingState = nextPairing
+                                        paired = nextPaired
+                                        nowWallMs = now
                                     }
                                 }
+                            }
+
+                            LaunchedEffect(senderRuntime, stateGeneration) {
+                                refreshSenderAsync(reloadHealth = false)
+                            }
+
+                            DisposableEffect(senderRuntime) {
+                                val listener = { refreshSenderAsync(reloadHealth = false) }
                                 senderRuntime.addChangeListener(listener)
                                 onDispose { senderRuntime.removeChangeListener(listener) }
                             }
@@ -514,10 +522,7 @@ class MainActivity : ComponentActivity() {
                                 val obs = LifecycleEventObserver { _, event ->
                                     if (event == Lifecycle.Event.ON_RESUME && appMode == AppMode.SENDER) {
                                         refreshPermissionsState()
-                                        phase = senderRuntime.reloadHealthCheck()
-                                        status = senderRuntime.statusSnapshot()
-                                        settingsSnap = senderRuntime.settings().snapshot()
-                                        peerGrants = senderRuntime.peerGrantViews()
+                                        refreshSenderAsync(reloadHealth = true)
                                         refreshSenderTelephonyAsync()
                                     }
                                 }
@@ -525,13 +530,26 @@ class MainActivity : ComponentActivity() {
                                 onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
                             }
 
-                            LaunchedEffect(peerGrants) {
-                                val hasTimed = peerGrants.any { it.isActive && !it.isAlwaysOn }
-                                while (hasTimed) {
+                            val hasTimedSenderGrant = peerGrants.any { it.isActive && !it.isAlwaysOn }
+                            LaunchedEffect(hasTimedSenderGrant, peerGrants) {
+                                if (!hasTimedSenderGrant) return@LaunchedEffect
+                                while (true) {
                                     delay(1_000L)
-                                    nowWallMs = System.currentTimeMillis()
-                                    peerGrants = senderRuntime.peerGrantViews()
-                                    status = senderRuntime.statusSnapshot()
+                                    val now = System.currentTimeMillis()
+                                    nowWallMs = now
+                                    val timedBoundaryReached = peerGrants.any { grant ->
+                                        grant.isActive &&
+                                            !grant.isAlwaysOn &&
+                                            grant.expiresAtMs != null &&
+                                            grant.expiresAtMs <= now
+                                    }
+                                    if (timedBoundaryReached) {
+                                        val (nextGrants, nextStatus) = withContext(Dispatchers.IO) {
+                                            senderRuntime.peerGrantViews() to senderRuntime.statusSnapshot()
+                                        }
+                                        peerGrants = nextGrants
+                                        status = nextStatus
+                                    }
                                 }
                             }
 
