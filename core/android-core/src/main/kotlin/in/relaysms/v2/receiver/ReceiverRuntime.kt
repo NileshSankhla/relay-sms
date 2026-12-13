@@ -17,7 +17,6 @@ import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.CopyOnWriteArraySet
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
 import relay.Confirmation
 import relay.ConsentStateModel
@@ -43,6 +42,7 @@ import relay.RelayedFeedModel
 import relay.RelayedMessageItem
 import relay.Signal
 import relay.SignalRequest
+import relay.PlaintextSink
 
 enum class RuntimePhase {
     UNENROLLED,
@@ -112,13 +112,13 @@ class ReceiverRuntime(
     private var pairingModel: PairingStateModel? = null
     private var consentModel: ConsentStateModel? = null
 
-    private class FeedHolder(
-        val model: RelayedFeedModel,
-        val suppressCallbacks: AtomicBoolean
-    )
+    private val suppressOnChangedPersist = ThreadLocal.withInitial { false }
+    private val suppressOnChangedNotify = ThreadLocal.withInitial { false }
+    private var closeAllEpoch: Long = 0L
+    private val senderCloseEpochs = HashMap<String, Long>()
 
     @Volatile
-    private var feedHolder: FeedHolder = createFeedHolder(null)
+    private var feedModel: RelayedFeedModel = createFeedModel(null)
 
     @Volatile
     private var phase: RuntimePhase = RuntimePhase.UNENROLLED
@@ -168,12 +168,12 @@ class ReceiverRuntime(
         meta?.origin ?: instanceConfigStore.loadOrNull()?.relayUrl ?: defaultRelayUrl
     }
 
-    fun feedModel(): RelayedFeedModel = feedHolder.model
+    fun feedModel(): RelayedFeedModel = feedModel
 
-    fun currentFeed(): List<RelayedMessageItem> = feedHolder.model.items()
+    fun currentFeed(): List<RelayedMessageItem> = feedModel.items()
 
     fun clearFeed() {
-        clearFeedInternal()
+        mutateAndPersistFeed { it.clearAll() }
         notifyChanged()
     }
 
@@ -252,7 +252,7 @@ class ReceiverRuntime(
             phase
         }
         if (resultPhase == RuntimePhase.READY) {
-            feedHolder.model.pruneExpired()
+            feedModel.pruneExpired()
         }
         return resultPhase
     }
@@ -269,8 +269,10 @@ class ReceiverRuntime(
                 protocol = null
                 pairingModel = null
                 consentModel = null
-                feedHolder = createFeedHolder(null)
-                synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
+                synchronized(feedPersistLock) {
+                    feedModel = createFeedModel(null)
+                    runCatching { feedStore.clear() }
+                }
                 phase = if (biometricReadyCheck(appContext)) {
                     RuntimePhase.UNENROLLED
                 } else {
@@ -282,7 +284,7 @@ class ReceiverRuntime(
 
             if (!hasCred && hasState) {
                 // Credential file missing while state exists: fail closed cleanly without silent wipe.
-                feedHolder = createFeedHolder(null)
+                synchronized(feedPersistLock) { feedModel = createFeedModel(null) }
                 statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
                 phase = RuntimePhase.ROLLBACK_OR_CORRUPT
                 return
@@ -291,12 +293,12 @@ class ReceiverRuntime(
             val loadedMeta = try {
                 credentialStore.loadMetadata()
             } catch (_: KeyMissingException) {
-                feedHolder = createFeedHolder(null)
+                synchronized(feedPersistLock) { feedModel = createFeedModel(null) }
                 statusTracker.recordError(ReceiverErrorCode.KEY_MISSING)
                 phase = RuntimePhase.KEY_MISSING
                 return
             } catch (_: Exception) {
-                feedHolder = createFeedHolder(null)
+                synchronized(feedPersistLock) { feedModel = createFeedModel(null) }
                 statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
                 phase = RuntimePhase.ROLLBACK_OR_CORRUPT
                 return
@@ -306,12 +308,12 @@ class ReceiverRuntime(
             val store = try {
                 AndroidStateStore(appContext, storeName, initialize = false)
             } catch (_: KeyMissingException) {
-                feedHolder = createFeedHolder(null)
+                synchronized(feedPersistLock) { feedModel = createFeedModel(null) }
                 statusTracker.recordError(ReceiverErrorCode.KEY_MISSING)
                 phase = RuntimePhase.KEY_MISSING
                 return
             } catch (_: Exception) {
-                feedHolder = createFeedHolder(null)
+                synchronized(feedPersistLock) { feedModel = createFeedModel(null) }
                 statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
                 phase = RuntimePhase.ROLLBACK_OR_CORRUPT
                 return
@@ -321,7 +323,7 @@ class ReceiverRuntime(
             val proto = try {
                 Protocol(loadedMeta.selfPeer, keyWrapper, store, clock, crypto)
             } catch (_: Exception) {
-                feedHolder = createFeedHolder(null)
+                synchronized(feedPersistLock) { feedModel = createFeedModel(null) }
                 statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
                 phase = RuntimePhase.ROLLBACK_OR_CORRUPT
                 return
@@ -341,22 +343,24 @@ class ReceiverRuntime(
 
             when (keyWrapper.checkReceiverSigningKeyHealth(loadedMeta.selfPeer)) {
                 AndroidKeystoreKeyWrapper.ReceiverKeyHealth.INVALIDATED -> {
-                    feedHolder = createFeedHolder(null)
+                    synchronized(feedPersistLock) { feedModel = createFeedModel(null) }
                     proto.noteRepairError()
                     statusTracker.recordError(ReceiverErrorCode.KEY_INVALIDATED)
                     phase = RuntimePhase.KEY_INVALIDATED
                 }
                 AndroidKeystoreKeyWrapper.ReceiverKeyHealth.MISSING -> {
-                    feedHolder = createFeedHolder(null)
+                    synchronized(feedPersistLock) { feedModel = createFeedModel(null) }
                     proto.noteRepairError()
                     statusTracker.recordError(ReceiverErrorCode.KEY_MISSING)
                     phase = RuntimePhase.KEY_MISSING
                 }
                 AndroidKeystoreKeyWrapper.ReceiverKeyHealth.HEALTHY,
                 AndroidKeystoreKeyWrapper.ReceiverKeyHealth.AUTH_REQUIRED_OR_LOCKED -> {
-                    val holder = createFeedHolder(store)
-                    feedHolder = holder
-                    restorePersistedFeed(holder)
+                    val model = createFeedModel(store)
+                    synchronized(feedPersistLock) {
+                        feedModel = model
+                        restorePersistedFeedLocked(model)
+                    }
                     if (!biometricReadyCheck(appContext)) {
                         statusTracker.recordError(ReceiverErrorCode.BIOMETRIC_STRONG_UNAVAILABLE)
                         phase = RuntimePhase.BIOMETRIC_BLOCKED
@@ -483,8 +487,12 @@ class ReceiverRuntime(
                 this.protocol = proto
                 this.pairingModel = PairingStateModel(peer, pending.qrOrigin, pending.label, store, crypto, proto)
                 this.consentModel = ConsentStateModel(peer, store, clock, crypto, proto)
-                synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
-                this.feedHolder = createFeedHolder(store)
+                synchronized(feedPersistLock) {
+                    closeAllEpoch++
+                    senderCloseEpochs.clear()
+                    this.feedModel = createFeedModel(store)
+                    runCatching { feedStore.clear() }
+                }
 
                 statusTracker.setEnrolled(peer.id, pending.signingInstall.backing.name)
                 phase = RuntimePhase.READY
@@ -622,11 +630,7 @@ class ReceiverRuntime(
     fun closeWindowLocally(senderId: String) {
         val cm = synchronized(lifecycleLock) { consentModel } ?: return
         runCatching { cm.closeWindow(senderId, keyWrapper, authedCloseKeys = null, api = null) }
-        feedHolder.model.clearSender(senderId)
-        if (feedHolder.model.items().isEmpty() && RelayedFeedStore.hasFeedFile(appContext, feedDirName)) {
-            synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
-            invokeCodeCleared()
-        }
+        mutateAndPersistFeed(bumpSenderCloseEpoch = senderId) { it.clearSender(senderId) }
         notifyChanged()
     }
 
@@ -641,7 +645,7 @@ class ReceiverRuntime(
                 }
             }
         }
-        clearFeedInternal()
+        mutateAndPersistFeed(bumpCloseAllEpoch = true) { it.clearAll() }
         notifyChanged()
     }
 
@@ -687,7 +691,7 @@ class ReceiverRuntime(
         val pm = synchronized(lifecycleLock) { pairingModel } ?: return false
         val removed = pm.unpair(senderId)
         if (removed) {
-            feedHolder.model.clearSender(senderId)
+            mutateAndPersistFeed(bumpSenderCloseEpoch = senderId) { it.clearSender(senderId) }
         }
         notifyChanged()
         return removed
@@ -715,27 +719,111 @@ class ReceiverRuntime(
         }
     }
 
+    private class SyncStateSnapshot(
+        val protocol: Protocol?,
+        val consentModel: ConsentStateModel?,
+        val meta: DeviceCredentialMetadata?,
+        val phase: RuntimePhase,
+        val stateStoreFailed: Boolean,
+        val activeFeedModel: RelayedFeedModel
+    )
+
     fun syncNow(fromPushWake: Boolean = false): SyncOutcome = synchronized(syncLock) {
         if (fromPushWake) {
             statusTracker.incrementFcmWake()
         }
-        val (proto, cm, m) = synchronized(lifecycleLock) {
-            Triple(protocol, consentModel, meta)
-        }
-        if (proto == null || cm == null || m == null) {
-            return@synchronized SyncOutcome(
-                syncResult = ReceiverSyncResult(0, 0, 0, 0, 0, protocolFailed = phase == RuntimePhase.ROLLBACK_OR_CORRUPT),
-                deliveredOtp = false,
-                openWindowsCount = 0,
-                errorCode = statusTracker.snapshot(0, phase == RuntimePhase.ROLLBACK_OR_CORRUPT, false).lastErrorCode
+        val stateSnap = synchronized(lifecycleLock) {
+            SyncStateSnapshot(
+                protocol = protocol,
+                consentModel = consentModel,
+                meta = meta,
+                phase = phase,
+                stateStoreFailed = stateStore?.isFailed == true,
+                activeFeedModel = feedModel
             )
         }
+        val proto = stateSnap.protocol
+        val cm = stateSnap.consentModel
+        val m = stateSnap.meta
+        val currentPhase = stateSnap.phase
+        val repairOrCorrupt = currentPhase == RuntimePhase.KEY_INVALIDATED ||
+            currentPhase == RuntimePhase.KEY_MISSING ||
+            currentPhase == RuntimePhase.ROLLBACK_OR_CORRUPT ||
+            stateSnap.stateStoreFailed ||
+            proto?.isFailed == true ||
+            proto?.isRepairRequired == true
+        if (proto == null || cm == null || m == null || currentPhase == RuntimePhase.UNENROLLED || repairOrCorrupt) {
+            val openCount = if (cm != null && !repairOrCorrupt) {
+                runCatching { cm.snapshot(clock.sample().wall).openCount }.getOrDefault(0)
+            } else {
+                0
+            }
+            val isFailed = (proto?.isFailed == true) ||
+                stateSnap.stateStoreFailed ||
+                currentPhase == RuntimePhase.ROLLBACK_OR_CORRUPT
+            val isRepairRequired = (proto?.isRepairRequired == true) ||
+                currentPhase == RuntimePhase.KEY_INVALIDATED ||
+                currentPhase == RuntimePhase.KEY_MISSING
+            val snap = statusTracker.snapshot(openCount, isFailed, isRepairRequired)
+            return@synchronized SyncOutcome(
+                syncResult = ReceiverSyncResult(0, 0, 0, 0, 0, protocolFailed = isFailed),
+                deliveredOtp = false,
+                openWindowsCount = openCount,
+                errorCode = snap.lastErrorCode
+            )
+        }
+
         val api = observedApiFor(m)
         runCatching { cm.flushPendingSignals(api) }
-        val activeFeedModel = feedHolder.model
-        val res = ReceiverPipeline(api, proto).syncWithAcks(null, activeFeedModel)
+        val postFlushPhase = synchronized(lifecycleLock) { phase }
+        if (postFlushPhase == RuntimePhase.KEY_INVALIDATED ||
+            postFlushPhase == RuntimePhase.KEY_MISSING ||
+            postFlushPhase == RuntimePhase.ROLLBACK_OR_CORRUPT
+        ) {
+            val isFailed = proto.isFailed || postFlushPhase == RuntimePhase.ROLLBACK_OR_CORRUPT
+            val isRepairRequired = proto.isRepairRequired ||
+                postFlushPhase == RuntimePhase.KEY_INVALIDATED ||
+                postFlushPhase == RuntimePhase.KEY_MISSING
+            val snap = statusTracker.snapshot(0, isFailed, isRepairRequired)
+            return@synchronized SyncOutcome(
+                syncResult = ReceiverSyncResult(0, 0, 0, 0, 0, protocolFailed = isFailed),
+                deliveredOtp = false,
+                openWindowsCount = 0,
+                errorCode = snap.lastErrorCode
+            )
+        }
+        val activeFeedModel = stateSnap.activeFeedModel
+        val (startCloseAllEpoch, startSenderEpochs) = synchronized(feedPersistLock) {
+            closeAllEpoch to HashMap(senderCloseEpochs)
+        }
+        var acceptedIntoFeed = false
+        val guardedSink = PlaintextSink { msg ->
+            var deliveredToFeed = false
+            synchronized(feedPersistLock) {
+                val sameModel = feedModel === activeFeedModel
+                val closeAllUnchanged = closeAllEpoch == startCloseAllEpoch
+                val senderUnchanged = (senderCloseEpochs[msg.senderId] ?: 0L) == (startSenderEpochs[msg.senderId] ?: 0L)
+                if (sameModel && closeAllUnchanged && senderUnchanged) {
+                    suppressOnChangedPersist.set(true)
+                    suppressOnChangedNotify.set(true)
+                    try {
+                        activeFeedModel.accept(msg)
+                    } finally {
+                        suppressOnChangedNotify.set(false)
+                        suppressOnChangedPersist.set(false)
+                    }
+                    persistFeedSnapshotLocked(activeFeedModel)
+                    deliveredToFeed = true
+                    acceptedIntoFeed = true
+                }
+            }
+            if (deliveredToFeed) {
+                notifyChanged()
+            }
+        }
+        val res = ReceiverPipeline(api, proto).syncWithAcks(null, guardedSink)
         statusTracker.recordSyncCounts(res.delivered, res.rejected)
-        if (res.delivered == 0) {
+        if (res.delivered == 0 && !proto.isFailed) {
             activeFeedModel.pruneExpired()
         }
         if (proto.isFailed) {
@@ -749,7 +837,7 @@ class ReceiverRuntime(
         notifyChanged()
         SyncOutcome(
             syncResult = res,
-            deliveredOtp = res.delivered > 0 && activeFeedModel.items().isNotEmpty(),
+            deliveredOtp = acceptedIntoFeed && activeFeedModel.items().isNotEmpty(),
             openWindowsCount = openCount,
             errorCode = snap.lastErrorCode
         )
@@ -762,12 +850,21 @@ class ReceiverRuntime(
     fun resetAllStateForRePair() {
         synchronized(syncLock) {
             synchronized(lifecycleLock) {
-                val previousFeed = feedHolder
-                previousFeed.suppressCallbacks.set(true)
-                previousFeed.model.clearAll()
-                feedHolder = createFeedHolder(null)
-                synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
-                invokeCodeCleared()
+                synchronized(feedPersistLock) {
+                    closeAllEpoch++
+                    senderCloseEpochs.clear()
+                    val previousFeed = feedModel
+                    suppressOnChangedPersist.set(true)
+                    suppressOnChangedNotify.set(true)
+                    try {
+                        previousFeed.clearAll()
+                    } finally {
+                        suppressOnChangedNotify.set(false)
+                        suppressOnChangedPersist.set(false)
+                    }
+                    feedModel = createFeedModel(null)
+                    runCatching { feedStore.clear() }
+                }
                 val deviceIdToDelete = meta?.deviceId
                 meta = null
                 stateStore = null
@@ -789,6 +886,7 @@ class ReceiverRuntime(
                 }
             }
         }
+        invokeCodeCleared()
         notifyChanged()
     }
 
@@ -809,8 +907,7 @@ class ReceiverRuntime(
         }
     }
 
-    private fun createFeedHolder(store: AndroidStateStore?): FeedHolder {
-        val suppressCallbacks = AtomicBoolean(false)
+    private fun createFeedModel(store: AndroidStateStore?): RelayedFeedModel {
         lateinit var model: RelayedFeedModel
         model = RelayedFeedModel(
             senderLabelLookup = { senderId ->
@@ -824,63 +921,86 @@ class ReceiverRuntime(
             },
             wallMsProvider = { System.currentTimeMillis() },
             onChanged = {
-                if (!suppressCallbacks.get()) {
-                    persistFeedSnapshot(model)
-                    if (model.items().isEmpty()) {
+                var becameEmpty = false
+                if (!suppressOnChangedPersist.get()) {
+                    becameEmpty = synchronized(feedPersistLock) { persistFeedSnapshotLocked(model) }
+                }
+                if (!suppressOnChangedNotify.get()) {
+                    if (becameEmpty) {
                         invokeCodeCleared()
                     }
                     notifyChanged()
                 }
             }
         )
-        return FeedHolder(model, suppressCallbacks)
+        return model
     }
 
-    private fun restorePersistedFeed(holder: FeedHolder) {
+    private fun restorePersistedFeedLocked(model: RelayedFeedModel) {
         val saved = feedStore.load() ?: return
-        holder.suppressCallbacks.set(true)
+        if (feedModel !== model) return
+        suppressOnChangedPersist.set(true)
+        suppressOnChangedNotify.set(true)
         try {
-            val restored = runCatching { holder.model.restoreSnapshot(saved) }.isSuccess
+            val restored = runCatching { model.restoreSnapshot(saved) }.isSuccess
             if (!restored) {
-                synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
+                runCatching { feedStore.clear() }
                 return
             }
-            synchronized(feedPersistLock) {
-                if (feedHolder !== holder) return
-                val currentEncoded = holder.model.encodeSnapshot()
-                if (currentEncoded == EMPTY_FEED_SNAPSHOT) {
-                    runCatching { feedStore.clear() }
-                } else if (currentEncoded != saved) {
-                    runCatching { feedStore.save(currentEncoded) }
-                }
-            }
-        } finally {
-            holder.suppressCallbacks.set(false)
-        }
-    }
-
-    private fun persistFeedSnapshot(model: RelayedFeedModel) {
-        synchronized(feedPersistLock) {
-            if (feedHolder.model !== model) return
-            val encoded = model.encodeSnapshot()
-            if (encoded == EMPTY_FEED_SNAPSHOT) {
+            val currentEncoded = model.encodeSnapshot()
+            if (currentEncoded == EMPTY_FEED_SNAPSHOT) {
                 runCatching { feedStore.clear() }
-            } else {
-                runCatching { feedStore.save(encoded) }
+            } else if (currentEncoded != saved) {
+                runCatching { feedStore.save(currentEncoded) }
             }
+        } finally {
+            suppressOnChangedNotify.set(false)
+            suppressOnChangedPersist.set(false)
         }
     }
 
-    private fun clearFeedInternal() {
-        val holder = feedHolder
-        holder.suppressCallbacks.set(true)
-        try {
-            holder.model.clearAll()
-        } finally {
-            holder.suppressCallbacks.set(false)
+    private fun persistFeedSnapshotLocked(model: RelayedFeedModel): Boolean {
+        if (feedModel !== model) return false
+        val encoded = model.encodeSnapshot()
+        return if (encoded == EMPTY_FEED_SNAPSHOT) {
+            if (RelayedFeedStore.hasFeedFile(appContext, feedDirName)) {
+                runCatching { feedStore.clear() }
+            }
+            true
+        } else {
+            runCatching { feedStore.save(encoded) }
+            false
         }
-        synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
-        invokeCodeCleared()
+    }
+
+    private fun mutateAndPersistFeed(
+        bumpCloseAllEpoch: Boolean = false,
+        bumpSenderCloseEpoch: String? = null,
+        mutation: (RelayedFeedModel) -> Unit
+    ): Boolean {
+        val isEmpty = synchronized(feedPersistLock) {
+            if (bumpCloseAllEpoch) {
+                closeAllEpoch++
+            }
+            if (bumpSenderCloseEpoch != null) {
+                senderCloseEpochs[bumpSenderCloseEpoch] =
+                    (senderCloseEpochs[bumpSenderCloseEpoch] ?: 0L) + 1L
+            }
+            val model = feedModel
+            suppressOnChangedPersist.set(true)
+            suppressOnChangedNotify.set(true)
+            try {
+                mutation(model)
+            } finally {
+                suppressOnChangedNotify.set(false)
+                suppressOnChangedPersist.set(false)
+            }
+            persistFeedSnapshotLocked(model)
+        }
+        if (isEmpty) {
+            invokeCodeCleared()
+        }
+        return isEmpty
     }
 
     private fun invokeCodeCleared() {
