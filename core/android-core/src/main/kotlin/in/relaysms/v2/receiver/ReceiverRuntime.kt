@@ -2,7 +2,6 @@ package `in`.relaysms.v2.receiver
 
 import android.content.Context
 import android.hardware.biometrics.BiometricManager
-import android.os.SystemClock
 import `in`.relaysms.v2.config.AndroidInstanceConfigStore
 import `in`.relaysms.v2.crypto.AndroidCredentialStore
 import `in`.relaysms.v2.crypto.AndroidCrypto
@@ -12,15 +11,13 @@ import `in`.relaysms.v2.crypto.WrappedKeyRole
 import `in`.relaysms.v2.platform.AndroidClock
 import `in`.relaysms.v2.platform.SmsRoleObserver
 import `in`.relaysms.v2.storage.AndroidStateStore
+import `in`.relaysms.v2.storage.RelayedFeedStore
 import java.io.IOException
 import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.CopyOnWriteArraySet
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
-import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
 import relay.Confirmation
 import relay.ConsentStateModel
@@ -33,11 +30,8 @@ import relay.KeyMissingException
 import relay.KeyWrapper
 import relay.MailList
 import relay.MailMetadata
-import relay.OneShotOtpModel
-import relay.OtpDisplayState
 import relay.PairedPeerInfo
 import relay.PairingStateModel
-import relay.Peer
 import relay.Protocol
 import relay.ReceiverErrorCode
 import relay.ReceiverPipeline
@@ -45,6 +39,8 @@ import relay.ReceiverStatusSnapshot
 import relay.ReceiverStatusTracker
 import relay.ReceiverSyncResult
 import relay.RelayHttpError
+import relay.RelayedFeedModel
+import relay.RelayedMessageItem
 import relay.Signal
 import relay.SignalRequest
 
@@ -75,7 +71,8 @@ class PendingEnrollment internal constructor(
 
 /**
  * Coordinates Receiver enrollment, Keystore Option B authentication, state rollback checks,
- * mailbox sync, consent window tracking, and one-shot OTP display on Android.
+ * mailbox sync, timed and Always-On consent window tracking, and Keystore-encrypted multi-SMS
+ * feed persistence on Android.
  * Holds no SMS permissions or sender logic.
  */
 class ReceiverRuntime(
@@ -89,16 +86,15 @@ class ReceiverRuntime(
     private val configDirName: String = AndroidInstanceConfigStore.DEFAULT_DIR_NAME,
     private val crypto: Crypto = AndroidCrypto,
     private val biometricReadyCheck: (Context) -> Boolean = Companion::isStrongBiometricReady,
-    private val apiFactory: (URI, () -> ByteArray) -> DeviceApi = { uri, cred -> HttpsControlApi(uri, cred) }
+    private val apiFactory: (URI, () -> ByteArray) -> DeviceApi = { uri, cred -> HttpsControlApi(uri, cred) },
+    private val feedDirName: String = DEFAULT_FEED_DIR,
+    private val feedAliasName: String = DEFAULT_FEED_ALIAS
 ) {
-    private val appContext: Context = context.applicationContext
+    private val appContext: Context = context.applicationContext ?: context
     private val lifecycleLock = Any()
     private val syncLock = Any()
+    private val feedPersistLock = Any()
     private val changeListeners = CopyOnWriteArraySet<() -> Unit>()
-    private val otpCleanupExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
-
-    @Volatile
-    private var otpExpiryFuture: ScheduledFuture<*>? = null
 
     @Volatile
     private var onCodeClearedListener: (() -> Unit)? = null
@@ -106,6 +102,7 @@ class ReceiverRuntime(
     private val credentialStore = AndroidCredentialStore(appContext, credDirName, credAliasName)
     private val keyWrapper = AndroidKeystoreKeyWrapper(appContext, keyDirName, keyAliasPrefix)
     private val instanceConfigStore = AndroidInstanceConfigStore(appContext, configDirName)
+    private val feedStore = RelayedFeedStore(appContext, feedDirName, feedAliasName)
     private val clock = AndroidClock(appContext, SmsRoleObserver { true })
     val statusTracker = ReceiverStatusTracker()
 
@@ -114,7 +111,14 @@ class ReceiverRuntime(
     private var protocol: Protocol? = null
     private var pairingModel: PairingStateModel? = null
     private var consentModel: ConsentStateModel? = null
-    private var otpModel: OneShotOtpModel = createOtpModel(null)
+
+    private class FeedHolder(
+        val model: RelayedFeedModel,
+        val suppressCallbacks: AtomicBoolean
+    )
+
+    @Volatile
+    private var feedHolder: FeedHolder = createFeedHolder(null)
 
     @Volatile
     private var phase: RuntimePhase = RuntimePhase.UNENROLLED
@@ -164,9 +168,14 @@ class ReceiverRuntime(
         meta?.origin ?: instanceConfigStore.loadOrNull()?.relayUrl ?: defaultRelayUrl
     }
 
-    fun otpModel(): OneShotOtpModel = otpModel
+    fun feedModel(): RelayedFeedModel = feedHolder.model
 
-    fun otpState(): OtpDisplayState = otpModel.state(SystemClock.elapsedRealtime())
+    fun currentFeed(): List<RelayedMessageItem> = feedHolder.model.items()
+
+    fun clearFeed() {
+        clearFeedInternal()
+        notifyChanged()
+    }
 
     fun statusSnapshot(): ReceiverStatusSnapshot = synchronized(lifecycleLock) {
         val openCount = consentModel?.let { cm ->
@@ -212,34 +221,40 @@ class ReceiverRuntime(
         runCatching { pairingModel?.listPairedPeers().orEmpty() }.getOrDefault(emptyList())
     }
 
-    fun reloadHealthCheck(): RuntimePhase = synchronized(lifecycleLock) {
-        if (phase != RuntimePhase.READY && phase != RuntimePhase.BIOMETRIC_BLOCKED) {
-            return@synchronized phase
-        }
-        val m = meta ?: return@synchronized phase
-        if (stateStore?.isFailed == true || (protocol?.isFailed == true && protocol?.isRepairRequired != true)) {
-            phase = RuntimePhase.ROLLBACK_OR_CORRUPT
-            statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
-            notifyChanged()
-            return@synchronized phase
-        }
-        when (keyWrapper.checkReceiverSigningKeyHealth(m.selfPeer)) {
-            AndroidKeystoreKeyWrapper.ReceiverKeyHealth.INVALIDATED -> {
-                protocol?.noteRepairError()
-                phase = RuntimePhase.KEY_INVALIDATED
-                statusTracker.recordError(ReceiverErrorCode.KEY_INVALIDATED)
-                notifyChanged()
+    fun reloadHealthCheck(): RuntimePhase {
+        val resultPhase = synchronized(lifecycleLock) {
+            if (phase != RuntimePhase.READY && phase != RuntimePhase.BIOMETRIC_BLOCKED) {
+                return@synchronized phase
             }
-            AndroidKeystoreKeyWrapper.ReceiverKeyHealth.MISSING -> {
-                protocol?.noteRepairError()
-                phase = RuntimePhase.KEY_MISSING
-                statusTracker.recordError(ReceiverErrorCode.KEY_MISSING)
+            val m = meta ?: return@synchronized phase
+            if (stateStore?.isFailed == true || (protocol?.isFailed == true && protocol?.isRepairRequired != true)) {
+                phase = RuntimePhase.ROLLBACK_OR_CORRUPT
+                statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
                 notifyChanged()
+                return@synchronized phase
             }
-            AndroidKeystoreKeyWrapper.ReceiverKeyHealth.HEALTHY,
-            AndroidKeystoreKeyWrapper.ReceiverKeyHealth.AUTH_REQUIRED_OR_LOCKED -> Unit
+            when (keyWrapper.checkReceiverSigningKeyHealth(m.selfPeer)) {
+                AndroidKeystoreKeyWrapper.ReceiverKeyHealth.INVALIDATED -> {
+                    protocol?.noteRepairError()
+                    phase = RuntimePhase.KEY_INVALIDATED
+                    statusTracker.recordError(ReceiverErrorCode.KEY_INVALIDATED)
+                    notifyChanged()
+                }
+                AndroidKeystoreKeyWrapper.ReceiverKeyHealth.MISSING -> {
+                    protocol?.noteRepairError()
+                    phase = RuntimePhase.KEY_MISSING
+                    statusTracker.recordError(ReceiverErrorCode.KEY_MISSING)
+                    notifyChanged()
+                }
+                AndroidKeystoreKeyWrapper.ReceiverKeyHealth.HEALTHY,
+                AndroidKeystoreKeyWrapper.ReceiverKeyHealth.AUTH_REQUIRED_OR_LOCKED -> Unit
+            }
+            phase
         }
-        phase
+        if (resultPhase == RuntimePhase.READY) {
+            feedHolder.model.pruneExpired()
+        }
+        return resultPhase
     }
 
     private fun initializeFromDisk() {
@@ -254,7 +269,8 @@ class ReceiverRuntime(
                 protocol = null
                 pairingModel = null
                 consentModel = null
-                otpModel = createOtpModel(null)
+                feedHolder = createFeedHolder(null)
+                synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
                 phase = if (biometricReadyCheck(appContext)) {
                     RuntimePhase.UNENROLLED
                 } else {
@@ -266,6 +282,7 @@ class ReceiverRuntime(
 
             if (!hasCred && hasState) {
                 // Credential file missing while state exists: fail closed cleanly without silent wipe.
+                feedHolder = createFeedHolder(null)
                 statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
                 phase = RuntimePhase.ROLLBACK_OR_CORRUPT
                 return
@@ -274,10 +291,12 @@ class ReceiverRuntime(
             val loadedMeta = try {
                 credentialStore.loadMetadata()
             } catch (_: KeyMissingException) {
+                feedHolder = createFeedHolder(null)
                 statusTracker.recordError(ReceiverErrorCode.KEY_MISSING)
                 phase = RuntimePhase.KEY_MISSING
                 return
             } catch (_: Exception) {
+                feedHolder = createFeedHolder(null)
                 statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
                 phase = RuntimePhase.ROLLBACK_OR_CORRUPT
                 return
@@ -287,10 +306,12 @@ class ReceiverRuntime(
             val store = try {
                 AndroidStateStore(appContext, storeName, initialize = false)
             } catch (_: KeyMissingException) {
+                feedHolder = createFeedHolder(null)
                 statusTracker.recordError(ReceiverErrorCode.KEY_MISSING)
                 phase = RuntimePhase.KEY_MISSING
                 return
             } catch (_: Exception) {
+                feedHolder = createFeedHolder(null)
                 statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
                 phase = RuntimePhase.ROLLBACK_OR_CORRUPT
                 return
@@ -300,6 +321,7 @@ class ReceiverRuntime(
             val proto = try {
                 Protocol(loadedMeta.selfPeer, keyWrapper, store, clock, crypto)
             } catch (_: Exception) {
+                feedHolder = createFeedHolder(null)
                 statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
                 phase = RuntimePhase.ROLLBACK_OR_CORRUPT
                 return
@@ -316,21 +338,25 @@ class ReceiverRuntime(
             val originForQr = qrOriginFrom(apiMountUri(loadedMeta.origin))
             pairingModel = PairingStateModel(loadedMeta.selfPeer, originForQr, loadedMeta.label, store, crypto, proto)
             consentModel = ConsentStateModel(loadedMeta.selfPeer, store, clock, crypto, proto)
-            otpModel = createOtpModel(store)
 
             when (keyWrapper.checkReceiverSigningKeyHealth(loadedMeta.selfPeer)) {
                 AndroidKeystoreKeyWrapper.ReceiverKeyHealth.INVALIDATED -> {
+                    feedHolder = createFeedHolder(null)
                     proto.noteRepairError()
                     statusTracker.recordError(ReceiverErrorCode.KEY_INVALIDATED)
                     phase = RuntimePhase.KEY_INVALIDATED
                 }
                 AndroidKeystoreKeyWrapper.ReceiverKeyHealth.MISSING -> {
+                    feedHolder = createFeedHolder(null)
                     proto.noteRepairError()
                     statusTracker.recordError(ReceiverErrorCode.KEY_MISSING)
                     phase = RuntimePhase.KEY_MISSING
                 }
                 AndroidKeystoreKeyWrapper.ReceiverKeyHealth.HEALTHY,
                 AndroidKeystoreKeyWrapper.ReceiverKeyHealth.AUTH_REQUIRED_OR_LOCKED -> {
+                    val holder = createFeedHolder(store)
+                    feedHolder = holder
+                    restorePersistedFeed(holder)
                     if (!biometricReadyCheck(appContext)) {
                         statusTracker.recordError(ReceiverErrorCode.BIOMETRIC_STRONG_UNAVAILABLE)
                         phase = RuntimePhase.BIOMETRIC_BLOCKED
@@ -457,7 +483,8 @@ class ReceiverRuntime(
                 this.protocol = proto
                 this.pairingModel = PairingStateModel(peer, pending.qrOrigin, pending.label, store, crypto, proto)
                 this.consentModel = ConsentStateModel(peer, store, clock, crypto, proto)
-                this.otpModel = createOtpModel(store)
+                synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
+                this.feedHolder = createFeedHolder(store)
 
                 statusTracker.setEnrolled(peer.id, pending.signingInstall.backing.name)
                 phase = RuntimePhase.READY
@@ -532,6 +559,29 @@ class ReceiverRuntime(
         senderId: String,
         durationMs: Long,
         authenticatedCipher: Cipher
+    ): Result<SignalRequest> = executeAuthenticatedWindowAction(authenticatedCipher) { cm, authedKeys, api ->
+        cm.openOrExtendWithAuthenticatedKeys(
+            senderId = senderId,
+            durationMs = durationMs,
+            authedKeys = authedKeys,
+            api = api
+        )
+    }
+
+    fun openAlwaysOn(
+        senderId: String,
+        authenticatedCipher: Cipher
+    ): Result<SignalRequest> = executeAuthenticatedWindowAction(authenticatedCipher) { cm, authedKeys, api ->
+        cm.openAlwaysOnWithAuthenticatedKeys(
+            senderId = senderId,
+            authedKeys = authedKeys,
+            api = api
+        )
+    }
+
+    private fun executeAuthenticatedWindowAction(
+        authenticatedCipher: Cipher,
+        action: (ConsentStateModel, KeyWrapper, DeviceApi?) -> Result<SignalRequest>
     ): Result<SignalRequest> {
         val (m, cm) = synchronized(lifecycleLock) {
             if (phase != RuntimePhase.READY) {
@@ -547,12 +597,7 @@ class ReceiverRuntime(
         } catch (t: Throwable) {
             return Result.failure(t)
         }
-        val res = cm.openOrExtendWithAuthenticatedKeys(
-            senderId = senderId,
-            durationMs = durationMs,
-            authedKeys = authedWrapper,
-            api = observedApi()
-        )
+        val res = action(cm, authedWrapper, observedApi())
         res.onFailure { err ->
             when (err) {
                 is KeyInvalidatedException -> {
@@ -573,22 +618,30 @@ class ReceiverRuntime(
         return res
     }
 
-    /** Immediate local grant closure (no Keystore key or biometric required). */
+    /** Immediate local grant closure (no Keystore key or biometric required); clears relayed items for [senderId]. */
     fun closeWindowLocally(senderId: String) {
         val cm = synchronized(lifecycleLock) { consentModel } ?: return
         runCatching { cm.closeWindow(senderId, keyWrapper, authedCloseKeys = null, api = null) }
+        feedHolder.model.clearSender(senderId)
+        if (feedHolder.model.items().isEmpty() && RelayedFeedStore.hasFeedFile(appContext, feedDirName)) {
+            synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
+            invokeCodeCleared()
+        }
         notifyChanged()
     }
 
-    /** Emergency local closure of all open grants even when signing key is invalidated. */
+    /** Emergency local closure of all open grants even when signing key is invalidated; wipes feed memory & disk store. */
     fun closeAllWindowsLocally() {
-        val cm = synchronized(lifecycleLock) { consentModel } ?: return
-        val snap = consentSnapshot()
-        for (peer in snap.peers) {
-            if (peer.isOpen) {
-                runCatching { cm.closeWindow(peer.peer.id, keyWrapper, authedCloseKeys = null, api = null) }
+        val cm = synchronized(lifecycleLock) { consentModel }
+        if (cm != null) {
+            val snap = consentSnapshot()
+            for (peer in snap.peers) {
+                if (peer.isOpen) {
+                    runCatching { cm.closeWindow(peer.peer.id, keyWrapper, authedCloseKeys = null, api = null) }
+                }
             }
         }
+        clearFeedInternal()
         notifyChanged()
     }
 
@@ -633,6 +686,9 @@ class ReceiverRuntime(
     fun unpairPeer(senderId: String): Boolean {
         val pm = synchronized(lifecycleLock) { pairingModel } ?: return false
         val removed = pm.unpair(senderId)
+        if (removed) {
+            feedHolder.model.clearSender(senderId)
+        }
         notifyChanged()
         return removed
     }
@@ -676,12 +732,11 @@ class ReceiverRuntime(
         }
         val api = observedApiFor(m)
         runCatching { cm.flushPendingSignals(api) }
-        val res = ReceiverPipeline(api, proto).syncWithAcks(null, otpModel)
+        val activeFeedModel = feedHolder.model
+        val res = ReceiverPipeline(api, proto).syncWithAcks(null, activeFeedModel)
         statusTracker.recordSyncCounts(res.delivered, res.rejected)
-        if (res.delivered > 0 && otpModel.hasPendingOrVisible()) {
-            scheduleUnviewedOtpExpiry()
-        } else {
-            otpModel.pruneExpired()
+        if (res.delivered == 0) {
+            activeFeedModel.pruneExpired()
         }
         if (proto.isFailed) {
             synchronized(lifecycleLock) {
@@ -694,22 +749,24 @@ class ReceiverRuntime(
         notifyChanged()
         SyncOutcome(
             syncResult = res,
-            deliveredOtp = res.delivered > 0 && otpModel.hasPendingOrVisible(),
+            deliveredOtp = res.delivered > 0 && activeFeedModel.items().isNotEmpty(),
             openWindowsCount = openCount,
             errorCode = snap.lastErrorCode
         )
     }
 
     /**
-     * Destroys all enrolled keys, credential file, state/outbox/HWM files and OTP display memory
-     * ONLY after explicit user confirmation on the Invalidated Key / Re-Pair / Rollback screen.
+     * Destroys all enrolled keys, credential file, state/outbox/HWM files, encrypted feed store, and in-memory
+     * feed ONLY after explicit user confirmation on the Invalidated Key / Re-Pair / Rollback screen.
      */
     fun resetAllStateForRePair() {
         synchronized(syncLock) {
             synchronized(lifecycleLock) {
-                otpExpiryFuture?.cancel(false)
-                otpExpiryFuture = null
-                otpModel.clear()
+                val previousFeed = feedHolder
+                previousFeed.suppressCallbacks.set(true)
+                previousFeed.model.clearAll()
+                feedHolder = createFeedHolder(null)
+                synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
                 invokeCodeCleared()
                 val deviceIdToDelete = meta?.deviceId
                 meta = null
@@ -717,12 +774,12 @@ class ReceiverRuntime(
                 protocol = null
                 pairingModel = null
                 consentModel = null
-                otpModel = createOtpModel(null)
                 deviceIdToDelete?.let { id ->
                     runCatching { keyWrapper.deleteIdentityForReset(id) }
                 }
                 runCatching { AndroidStateStore.deleteAllForReset(appContext, storeName) }
                 runCatching { AndroidCredentialStore.deleteAllForReset(appContext, credDirName, credAliasName) }
+                runCatching { RelayedFeedStore.deleteAllForReset(appContext, feedDirName, feedAliasName) }
                 statusTracker.resetIdentity()
                 phase = if (biometricReadyCheck(appContext)) {
                     RuntimePhase.UNENROLLED
@@ -752,8 +809,10 @@ class ReceiverRuntime(
         }
     }
 
-    private fun createOtpModel(store: AndroidStateStore?): OneShotOtpModel =
-        OneShotOtpModel(
+    private fun createFeedHolder(store: AndroidStateStore?): FeedHolder {
+        val suppressCallbacks = AtomicBoolean(false)
+        lateinit var model: RelayedFeedModel
+        model = RelayedFeedModel(
             senderLabelLookup = { senderId ->
                 if (store == null || store.isFailed) {
                     senderId.take(8)
@@ -763,26 +822,65 @@ class ReceiverRuntime(
                     }.getOrDefault(senderId.take(8))
                 }
             },
-            elapsedMsProvider = { SystemClock.elapsedRealtime() },
             wallMsProvider = { System.currentTimeMillis() },
-            onExpiredClear = {
-                invokeCodeCleared()
-                notifyChanged()
-            }
-        )
-
-    private fun scheduleUnviewedOtpExpiry() {
-        val remMs = otpModel.unviewedRemainingMs() ?: return
-        otpExpiryFuture?.cancel(false)
-        otpExpiryFuture = otpCleanupExecutor.schedule(
-            {
-                if (otpModel.pruneExpired()) {
+            onChanged = {
+                if (!suppressCallbacks.get()) {
+                    persistFeedSnapshot(model)
+                    if (model.items().isEmpty()) {
+                        invokeCodeCleared()
+                    }
                     notifyChanged()
                 }
-            },
-            remMs + 25L,
-            TimeUnit.MILLISECONDS
+            }
         )
+        return FeedHolder(model, suppressCallbacks)
+    }
+
+    private fun restorePersistedFeed(holder: FeedHolder) {
+        val saved = feedStore.load() ?: return
+        holder.suppressCallbacks.set(true)
+        try {
+            val restored = runCatching { holder.model.restoreSnapshot(saved) }.isSuccess
+            if (!restored) {
+                synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
+                return
+            }
+            synchronized(feedPersistLock) {
+                if (feedHolder !== holder) return
+                val currentEncoded = holder.model.encodeSnapshot()
+                if (currentEncoded == EMPTY_FEED_SNAPSHOT) {
+                    runCatching { feedStore.clear() }
+                } else if (currentEncoded != saved) {
+                    runCatching { feedStore.save(currentEncoded) }
+                }
+            }
+        } finally {
+            holder.suppressCallbacks.set(false)
+        }
+    }
+
+    private fun persistFeedSnapshot(model: RelayedFeedModel) {
+        synchronized(feedPersistLock) {
+            if (feedHolder.model !== model) return
+            val encoded = model.encodeSnapshot()
+            if (encoded == EMPTY_FEED_SNAPSHOT) {
+                runCatching { feedStore.clear() }
+            } else {
+                runCatching { feedStore.save(encoded) }
+            }
+        }
+    }
+
+    private fun clearFeedInternal() {
+        val holder = feedHolder
+        holder.suppressCallbacks.set(true)
+        try {
+            holder.model.clearAll()
+        } finally {
+            holder.suppressCallbacks.set(false)
+        }
+        synchronized(feedPersistLock) { runCatching { feedStore.clear() } }
+        invokeCodeCleared()
     }
 
     private fun invokeCodeCleared() {
@@ -842,6 +940,9 @@ class ReceiverRuntime(
         const val DEFAULT_CRED_ALIAS = "relaysms.v2.cred.aes"
         const val DEFAULT_KEY_DIR = "relay_keywrap"
         const val DEFAULT_KEY_ALIAS = "relaysms.v2.wrap"
+        const val DEFAULT_FEED_DIR = RelayedFeedStore.DEFAULT_DIR_NAME
+        const val DEFAULT_FEED_ALIAS = RelayedFeedStore.DEFAULT_ALIAS_NAME
+        private const val EMPTY_FEED_SNAPSHOT = """{"v":${RelayedFeedModel.SNAPSHOT_VERSION},"items":[]}"""
 
         @Volatile
         private var instance: ReceiverRuntime? = null
