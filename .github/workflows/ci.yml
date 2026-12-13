@@ -114,13 +114,13 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.2" "build-tools;36.0.0"
-      - name: Build Debug & Release APKs and run Lint
+      - name: Build Debug & Release APK, run unit tests and Lint
         run: |
           gradle --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
-            :sender:assembleDebug :receiver:assembleDebug \
-            :sender:assembleRelease :receiver:assembleRelease \
-            :receiver:lintDebug :receiver:lintRelease :sender:lintVitalRelease
-      - name: Verify merged release manifest isolation
+            :jvm-core:test :relay:testReleaseUnitTest \
+            :relay:assembleDebug :relay:assembleRelease \
+            :relay:lintDebug :relay:lintRelease
+      - name: Verify merged release manifest allowlist
         run: |
           python3 tools/check_merged_manifests.py
           python3 tools/check_merged_manifests.py --self-test
