@@ -1,9 +1,6 @@
 import { ApiError, RelayAdminApi } from './api.js';
 import {
   clearSavedPublicConfig,
-  containsForbiddenSecretPattern,
-  deriveDefaultRelayUrl,
-  normalizeRelayMountUrl,
   parseGoogleServicesJson,
   savePublicConfig,
 } from './instance_store.js';
@@ -13,6 +10,7 @@ import {
   classifyDeviceLifecycle,
   classifyRoute,
   DEFAULT_INVITE_TTL_MINUTES,
+  deriveDefaultRelayUrl,
   extractSupabaseProjectRef,
   formatCountdownMs,
   formatHexGroups,
@@ -21,7 +19,10 @@ import {
   getActiveRoutesForReceiver,
   INVITE_TTL_PRESETS,
   isValidTotpCode,
+  resolveInitialRelayOverride,
+  resolveWizardDiagnosticsDraft,
   shortHex,
+  syncRelayOverrideOnUrlChange,
   validateHttpsProjectUrl,
   validateInviteInput,
 } from './logic.js';
@@ -39,6 +40,7 @@ import type {
   IntegrationDiagnosticReport,
   RouteStatusKind,
   RuntimeConfig,
+  WizardDraftConfig,
 } from './types.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -159,6 +161,9 @@ export class AdminPanelController {
   private busy = false;
   private wizardOpen = false;
   private diagnosticsRunning = false;
+  private wizardDraft: WizardDraftConfig | null = null;
+  private wizardRelayDetailsOpen = false;
+  private wizardLegacyDetailsOpen = false;
   private statusMessage = '';
   private statusTone: StatusTone = 'info';
 
@@ -339,11 +344,12 @@ export class AdminPanelController {
     try {
       const aal2Token =
         this.store.getStage() === 'authenticated' ? this.store.getAccessToken() : null;
-      const report = overrideConfig
-        ? await new RelayAdminApi(() => overrideConfig).checkIntegrationStatus(aal2Token)
-        : await this.api.checkIntegrationStatus(aal2Token);
+      const targetApi = overrideConfig ? new RelayAdminApi(() => overrideConfig) : this.api;
+      const report = await targetApi.checkIntegrationStatus(aal2Token);
       this.store.setDiagnostics(report);
-      await this.refreshHealth(report.adminVerified);
+      const health = await targetApi.probeHealth(report.adminVerified);
+      this.store.setHealth(health);
+      this.renderHealth(health);
     } finally {
       this.diagnosticsRunning = false;
       this.render();
@@ -353,10 +359,29 @@ export class AdminPanelController {
   async signOutWithMessage(message: string, tone: StatusTone): Promise<void> {
     const token = this.store.getAccessToken();
     this.store.clearSession();
+    this.wizardDraft = null;
+    this.wizardRelayDetailsOpen = false;
+    this.wizardLegacyDetailsOpen = false;
     this.clearMainSensitiveDom();
     await this.api.logoutBestEffort(token);
     this.setStatus(message, tone);
     this.render();
+  }
+
+  private configToWizardDraft(cfg: RuntimeConfig): WizardDraftConfig {
+    return {
+      supabaseUrl: cfg.supabaseUrl,
+      publishableKey: cfg.publishableKey,
+      relayUrl: resolveInitialRelayOverride(cfg.supabaseUrl, cfg.relayUrl),
+      firebase: {
+        projectId: cfg.firebase?.projectId ?? '',
+        senderId: cfg.firebase?.senderId ?? '',
+        apiKey: cfg.firebase?.apiKey ?? '',
+        ...(cfg.firebase?.appId ? { appId: cfg.firebase.appId } : {}),
+        senderAppId: cfg.firebase?.senderAppId ?? '',
+        receiverAppId: cfg.firebase?.receiverAppId ?? '',
+      },
+    };
   }
 
   private clearMainSensitiveDom(): void {
@@ -438,6 +463,8 @@ export class AdminPanelController {
   private renderSetupWizardView(): HTMLElement {
     const wrap = el('div', 'wizard-layout');
     const cfg = this.store.getConfig();
+    const initialDraft = this.wizardDraft ?? this.configToWizardDraft(cfg);
+    let lastObservedSupabaseUrl = initialDraft.supabaseUrl;
     const isAuthenticated = this.store.getStage() === 'authenticated';
 
     const topBar = el('section', 'card wizard-intro-card');
@@ -466,6 +493,9 @@ export class AdminPanelController {
         clearSavedPublicConfig();
         this.store.setConfig({ supabaseUrl: '', publishableKey: '' }, false);
         this.store.setDiagnostics(null);
+        this.wizardDraft = null;
+        this.wizardRelayDetailsOpen = false;
+        this.wizardLegacyDetailsOpen = false;
         this.setStatus(STRINGS.app.savedConfigCleared, 'info');
         this.render();
       });
@@ -483,7 +513,7 @@ export class AdminPanelController {
 
     const linksRow = el('div', 'shortcut-bar');
     linksRow.append(el('span', 'shortcut-label', STRINGS.wizard.step1LinksLabel));
-    const initLinks = buildSupabaseDashboardLinks(cfg.supabaseUrl);
+    const initLinks = buildSupabaseDashboardLinks(initialDraft.supabaseUrl);
     const linkHome = makeExternalAnchor(initLinks.home, STRINGS.wizard.linkSupabaseDashboard);
     const linkApiKeys = makeExternalAnchor(initLinks.apiKeys, STRINGS.wizard.linkSupabaseApiKeys);
     const linkAuthEmail = makeExternalAnchor(
@@ -504,7 +534,7 @@ export class AdminPanelController {
     const urlInput = el('input', 'field-input');
     urlInput.type = 'url';
     urlInput.placeholder = STRINGS.config.supabaseUrlPlaceholder;
-    urlInput.value = cfg.supabaseUrl;
+    urlInput.value = initialDraft.supabaseUrl;
     urlInput.required = true;
     const urlStatusEl = el('span', 'field-validation');
     urlGroup.append(urlInput, urlStatusEl);
@@ -513,7 +543,7 @@ export class AdminPanelController {
     const keyInput = el('input', 'field-input');
     keyInput.type = 'text';
     keyInput.placeholder = STRINGS.config.publishableKeyPlaceholder;
-    keyInput.value = cfg.publishableKey;
+    keyInput.value = initialDraft.publishableKey;
     keyInput.required = true;
     keyInput.autocomplete = 'off';
     keyInput.spellcheck = false;
@@ -523,14 +553,16 @@ export class AdminPanelController {
     step1Grid.append(urlGroup, keyGroup);
 
     const relayDetails = el('details', 'config-details');
-    relayDetails.open = Boolean(
-      cfg.relayUrl && cfg.supabaseUrl && cfg.relayUrl !== deriveDefaultRelayUrl(cfg.supabaseUrl),
-    );
+    relayDetails.open = this.wizardRelayDetailsOpen || Boolean(initialDraft.relayUrl);
+    relayDetails.addEventListener('toggle', () => {
+      this.wizardRelayDetailsOpen = relayDetails.open;
+    });
     relayDetails.append(el('summary', 'field-label', STRINGS.config.relayUrlLabel));
     const relayInput = el('input', 'field-input');
     relayInput.type = 'url';
-    relayInput.placeholder = STRINGS.config.relayUrlPlaceholder;
-    relayInput.value = cfg.relayUrl ?? (cfg.supabaseUrl ? deriveDefaultRelayUrl(cfg.supabaseUrl) : '');
+    relayInput.placeholder =
+      deriveDefaultRelayUrl(initialDraft.supabaseUrl) || STRINGS.config.relayUrlPlaceholder;
+    relayInput.value = initialDraft.relayUrl;
     relayDetails.append(relayInput);
 
     const step1Footer = el('div', 'step-action-row');
@@ -607,36 +639,42 @@ export class AdminPanelController {
     const fbGrid = el('div', 'form-grid-2');
     const [gProj, iProj] = makeFbField(
       STRINGS.config.firebaseProjectIdLabel,
-      cfg.firebase?.projectId ?? '',
+      initialDraft.firebase.projectId,
     );
     const [gSend, iSend] = makeFbField(
       STRINGS.config.firebaseSenderIdLabel,
-      cfg.firebase?.senderId ?? '',
+      initialDraft.firebase.senderId,
     );
     const [gKey, iKey] = makeFbField(
       STRINGS.config.firebaseApiKeyLabel,
-      cfg.firebase?.apiKey ?? '',
+      initialDraft.firebase.apiKey,
     );
     const [gUnifiedApp, iUnifiedApp] = makeFbField(
       STRINGS.config.firebaseUnifiedAppIdLabel,
-      cfg.firebase?.appId ?? '',
+      initialDraft.firebase.appId ?? '',
       '1:...:android:...',
     );
     fbGrid.append(gProj, gSend, gKey, gUnifiedApp);
 
     const legacyFbDetails = el('details', 'config-details');
-    legacyFbDetails.open = Boolean(
-      !cfg.firebase?.appId && (cfg.firebase?.senderAppId || cfg.firebase?.receiverAppId),
-    );
+    legacyFbDetails.open =
+      this.wizardLegacyDetailsOpen ||
+      Boolean(
+        !initialDraft.firebase.appId &&
+          (initialDraft.firebase.senderAppId || initialDraft.firebase.receiverAppId),
+      );
+    legacyFbDetails.addEventListener('toggle', () => {
+      this.wizardLegacyDetailsOpen = legacyFbDetails.open;
+    });
     legacyFbDetails.append(el('summary', 'field-label', STRINGS.config.firebaseLegacyHeading));
     const legacyFbGrid = el('div', 'form-grid-2');
     const [gSApp, iSApp] = makeFbField(
       STRINGS.config.firebaseSenderAppIdLabel,
-      cfg.firebase?.senderAppId ?? '',
+      initialDraft.firebase.senderAppId,
     );
     const [gRApp, iRApp] = makeFbField(
       STRINGS.config.firebaseReceiverAppIdLabel,
-      cfg.firebase?.receiverAppId ?? '',
+      initialDraft.firebase.receiverAppId,
     );
     legacyFbGrid.append(gSApp, gRApp);
     legacyFbDetails.append(legacyFbGrid);
@@ -660,7 +698,7 @@ export class AdminPanelController {
     const cliCodeEl = el(
       'code',
       'mono-block cli-command',
-      buildSetupWizardCommand(cfg.supabaseUrl, currentOrigin),
+      buildSetupWizardCommand(initialDraft.supabaseUrl, currentOrigin),
     );
     const copyCliBtn = el('button', 'btn btn-secondary btn-sm', STRINGS.wizard.copyCommandButton);
     copyCliBtn.type = 'button';
@@ -679,28 +717,45 @@ export class AdminPanelController {
     );
     step3.append(cliBox, cliBullets);
 
-    // Step 4: Live Integration Self-Check
-    const step4 = this.renderDiagnosticsCard(() =>
-      this.collectInputsConfig(
-        urlInput.value,
-        keyInput.value,
-        relayInput.value,
-        {
+    const captureWizardDraft = (): WizardDraftConfig => {
+      const appId = iUnifiedApp.value;
+      const draft: WizardDraftConfig = {
+        supabaseUrl: urlInput.value,
+        publishableKey: keyInput.value,
+        relayUrl: relayInput.value,
+        firebase: {
           projectId: iProj.value,
           senderId: iSend.value,
           apiKey: iKey.value,
-          appId: iUnifiedApp.value,
+          ...(appId ? { appId } : {}),
           senderAppId: iSApp.value,
           receiverAppId: iRApp.value,
         },
-        true,
-      ),
-    );
+      };
+      this.wizardDraft = draft;
+      return draft;
+    };
+
+    // Step 4: Live Integration Self-Check
+    const step4 = this.renderDiagnosticsCard(() => captureWizardDraft());
 
     // Dynamic Step 1 + Step 3 updates as user types URL/Key (no DOM replacement!)
-    const syncLiveWizardBindings = (): void => {
+    const syncLiveWizardBindings = (persistDraft = true): void => {
+      const nextRelay = syncRelayOverrideOnUrlChange(
+        lastObservedSupabaseUrl,
+        urlInput.value,
+        relayInput.value,
+      );
+      if (nextRelay !== relayInput.value) {
+        relayInput.value = nextRelay;
+      }
+      lastObservedSupabaseUrl = urlInput.value;
+
       const rawUrl = urlInput.value.trim();
       const validUrl = validateHttpsProjectUrl(rawUrl);
+      relayInput.placeholder =
+        (validUrl ? deriveDefaultRelayUrl(validUrl) : '') || STRINGS.config.relayUrlPlaceholder;
+
       const nextLinks = buildSupabaseDashboardLinks(rawUrl);
       linkHome.href = nextLinks.home;
       linkApiKeys.href = nextLinks.apiKeys;
@@ -730,7 +785,12 @@ export class AdminPanelController {
       if (!rawKey) {
         keyStatusEl.className = 'field-validation field-validation-bad';
         keyStatusEl.textContent = STRINGS.wizard.step1KeyEmpty;
-      } else if (containsForbiddenSecretPattern(rawKey)) {
+      } else if (resolveWizardDiagnosticsDraft({
+        supabaseUrl: rawUrl || 'https://your-project-ref.supabase.co',
+        publishableKey: rawKey,
+        relayUrl: '',
+        firebase: { projectId: '', senderId: '', apiKey: '', senderAppId: '', receiverAppId: '' },
+      }).ok === false) {
         keyStatusEl.className = 'field-validation field-validation-bad';
         keyStatusEl.textContent = STRINGS.config.secretKeyRejectedError;
       } else {
@@ -739,31 +799,29 @@ export class AdminPanelController {
       }
 
       cliCodeEl.textContent = buildSetupWizardCommand(rawUrl, currentOrigin);
+      if (persistDraft) {
+        captureWizardDraft();
+      }
     };
-    syncLiveWizardBindings();
-    urlInput.addEventListener('input', syncLiveWizardBindings);
-    keyInput.addEventListener('input', syncLiveWizardBindings);
+    syncLiveWizardBindings(false);
+    urlInput.addEventListener('input', () => syncLiveWizardBindings(true));
+    keyInput.addEventListener('input', () => syncLiveWizardBindings(true));
+    for (const draftInput of [relayInput, iProj, iSend, iKey, iUnifiedApp, iSApp, iRApp]) {
+      draftInput.addEventListener('input', () => {
+        captureWizardDraft();
+      });
+    }
 
     // Step 1 Health test handler
     testHealthBtn.addEventListener('click', () => {
-      const validOrigin = validateHttpsProjectUrl(urlInput.value);
-      if (!validOrigin) {
-        this.setStatus(STRINGS.config.urlRequiredError, 'error');
+      const resolved = resolveWizardDiagnosticsDraft(captureWizardDraft());
+      if (!resolved.ok) {
+        this.setStatus(resolved.error, 'error');
         return;
       }
-      const relayUrl = relayInput.value.trim()
-        ? normalizeRelayMountUrl(relayInput.value)
-        : deriveDefaultRelayUrl(validOrigin);
-      if (!relayUrl) {
-        this.setStatus(STRINGS.config.urlRequiredError, 'error');
-        return;
-      }
+      this.clearStatus();
       testHealthBtn.disabled = true;
-      void new RelayAdminApi(() => ({
-        supabaseUrl: validOrigin,
-        publishableKey: keyInput.value.trim(),
-        relayUrl,
-      }))
+      void new RelayAdminApi(() => resolved.config)
         .probeHealth(null)
         .then((health) => {
           this.store.setHealth(health);
@@ -803,7 +861,9 @@ export class AdminPanelController {
         if (parsedFb.receiverAppId) iRApp.value = parsedFb.receiverAppId;
         if (!parsedFb.appId && (parsedFb.senderAppId || parsedFb.receiverAppId)) {
           legacyFbDetails.open = true;
+          this.wizardLegacyDetailsOpen = true;
         }
+        captureWizardDraft();
         dropStatusEl.hidden = false;
         dropStatusEl.className = 'field-validation field-validation-ok';
         dropStatusEl.textContent = STRINGS.config.firebaseImportLoaded;
@@ -850,17 +910,18 @@ export class AdminPanelController {
 
     // Save config locally
     saveWizardCfgBtn.addEventListener('click', () => {
-      const nextCfg = this.collectInputsConfig(urlInput.value, keyInput.value, relayInput.value, {
-        projectId: iProj.value,
-        senderId: iSend.value,
-        apiKey: iKey.value,
-        appId: iUnifiedApp.value,
-        senderAppId: iSApp.value,
-        receiverAppId: iRApp.value,
-      });
+      const draft = captureWizardDraft();
+      const nextCfg = this.collectInputsConfig(
+        draft.supabaseUrl,
+        draft.publishableKey,
+        draft.relayUrl,
+        draft.firebase,
+      );
       if (!nextCfg) return;
       savePublicConfig(nextCfg);
       this.store.setConfig(nextCfg, true);
+      this.wizardDraft = null;
+      this.wizardRelayDetailsOpen = Boolean(resolveInitialRelayOverride(nextCfg.supabaseUrl, nextCfg.relayUrl));
       this.setStatus(STRINGS.app.savedConfigStored, 'ok');
       void this.refreshHealth(null);
       this.render();
@@ -870,7 +931,7 @@ export class AdminPanelController {
     return wrap;
   }
 
-  private renderDiagnosticsCard(getDraftConfig?: () => RuntimeConfig | null): HTMLElement {
+  private renderDiagnosticsCard(getDraftSnapshot?: () => WizardDraftConfig): HTMLElement {
     const card = el('section', 'card wizard-step');
     const head = el('div', 'section-header-row');
     const headCopy = el('div');
@@ -887,11 +948,20 @@ export class AdminPanelController {
     runBtn.type = 'button';
     runBtn.disabled = this.diagnosticsRunning;
     runBtn.addEventListener('click', () => {
-      const draft = getDraftConfig ? getDraftConfig() : null;
-      const effective = draft ?? this.store.getConfig();
+      const draft = getDraftSnapshot ? getDraftSnapshot() : null;
+      let effective: RuntimeConfig | undefined;
       if (draft) {
-        savePublicConfig(draft);
-        this.store.setConfig(draft, true);
+        const resolved = resolveWizardDiagnosticsDraft(draft);
+        if (!resolved.ok) {
+          this.setStatus(resolved.error, 'error');
+          return;
+        }
+        effective = resolved.config;
+        if (resolved.canSave) {
+          savePublicConfig(resolved.config);
+          this.store.setConfig(resolved.config, true);
+        }
+        this.clearStatus();
       }
       void this.runIntegrationCheck(effective);
     });
@@ -901,14 +971,25 @@ export class AdminPanelController {
       const signInShortcut = el('button', 'btn btn-secondary', STRINGS.wizard.goToSignInButton);
       signInShortcut.type = 'button';
       signInShortcut.addEventListener('click', () => {
-        if (getDraftConfig) {
-          const draft = getDraftConfig();
-          if (draft) {
-            savePublicConfig(draft);
-            this.store.setConfig(draft, true);
+        if (getDraftSnapshot) {
+          const draft = getDraftSnapshot();
+          const resolved = resolveWizardDiagnosticsDraft(draft);
+          if (!resolved.ok) {
+            if (!this.store.hasConfig() || draft.supabaseUrl.trim() || draft.publishableKey.trim()) {
+              this.setStatus(resolved.error, 'error');
+              return;
+            }
+          } else if (!resolved.canSave) {
+            this.setStatus(STRINGS.config.keyRequiredError, 'error');
+            return;
+          } else {
+            savePublicConfig(resolved.config);
+            this.store.setConfig(resolved.config, true);
+            this.wizardDraft = null;
           }
         }
         this.wizardOpen = false;
+        this.clearStatus();
         this.render();
       });
       controls.append(signInShortcut);
@@ -995,6 +1076,9 @@ export class AdminPanelController {
         clearSavedPublicConfig();
         this.store.setConfig({ supabaseUrl: '', publishableKey: '' }, false);
         this.store.setDiagnostics(null);
+        this.wizardDraft = null;
+        this.wizardRelayDetailsOpen = false;
+        this.wizardLegacyDetailsOpen = false;
         this.wizardOpen = true;
         this.setStatus(STRINGS.app.savedConfigCleared, 'info');
         this.render();
@@ -1552,49 +1636,21 @@ export class AdminPanelController {
     fbRaw: FirebasePublicConfig,
     quiet = false,
   ): RuntimeConfig | null {
-    const validOrigin = validateHttpsProjectUrl(supabaseRaw);
-    const pubKey = publishableRaw.trim();
-    if (!validOrigin) {
-      if (!quiet) this.setStatus(STRINGS.config.urlRequiredError, 'error');
+    const resolved = resolveWizardDiagnosticsDraft({
+      supabaseUrl: supabaseRaw,
+      publishableKey: publishableRaw,
+      relayUrl: relayRaw,
+      firebase: fbRaw,
+    });
+    if (!resolved.ok) {
+      if (!quiet) this.setStatus(resolved.error, 'error');
       return null;
     }
-    if (!pubKey) {
+    if (!resolved.canSave) {
       if (!quiet) this.setStatus(STRINGS.config.keyRequiredError, 'error');
       return null;
     }
-    if (containsForbiddenSecretPattern(pubKey)) {
-      if (!quiet) this.setStatus(STRINGS.config.secretKeyRejectedError, 'error');
-      return null;
-    }
-    const relayUrl = relayRaw.trim()
-      ? normalizeRelayMountUrl(relayRaw)
-      : deriveDefaultRelayUrl(validOrigin);
-    if (!relayUrl) {
-      if (!quiet) this.setStatus(STRINGS.config.urlRequiredError, 'error');
-      return null;
-    }
-    const appId = (fbRaw.appId ?? '').trim();
-    const fb: FirebasePublicConfig = {
-      projectId: fbRaw.projectId.trim(),
-      senderId: fbRaw.senderId.trim(),
-      apiKey: fbRaw.apiKey.trim(),
-      senderAppId: fbRaw.senderAppId.trim(),
-      receiverAppId: fbRaw.receiverAppId.trim(),
-      ...(appId ? { appId } : {}),
-    };
-    if (
-      [fb.projectId, fb.senderId, fb.apiKey, appId, fb.senderAppId, fb.receiverAppId].some(
-        containsForbiddenSecretPattern,
-      )
-    ) {
-      if (!quiet) this.setStatus(STRINGS.config.secretKeyRejectedError, 'error');
-      return null;
-    }
-    const out: RuntimeConfig = { supabaseUrl: validOrigin, publishableKey: pubKey, relayUrl };
-    if (fb.projectId || fb.senderId || fb.apiKey || appId || fb.senderAppId || fb.receiverAppId) {
-      out.firebase = fb;
-    }
-    return out;
+    return resolved.config;
   }
 
   private renderDevicesCard(): HTMLElement {

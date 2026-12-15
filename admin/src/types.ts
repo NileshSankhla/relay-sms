@@ -16,6 +16,13 @@ export interface RuntimeConfig {
   firebase?: FirebasePublicConfig;
 }
 
+export interface WizardDraftConfig {
+  supabaseUrl: string;
+  publishableKey: string;
+  relayUrl: string;
+  firebase: FirebasePublicConfig;
+}
+
 export interface ServerConfigPayload {
   configured?: boolean;
   supabaseUrl?: string;

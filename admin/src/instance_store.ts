@@ -1,5 +1,12 @@
-import { validateHttpsProjectUrl } from './logic.js';
+import {
+  containsForbiddenSecretPattern,
+  deriveDefaultRelayUrl,
+  normalizeRelayMountUrl,
+  validateHttpsProjectUrl,
+} from './logic.js';
 import type { FirebasePublicConfig, RuntimeConfig } from './types.js';
+
+export { containsForbiddenSecretPattern, deriveDefaultRelayUrl, normalizeRelayMountUrl };
 
 export const INSTANCE_STORAGE_KEY = 'relaysms.v2.instance_config';
 
@@ -20,33 +27,6 @@ const FORBIDDEN_SECRET_KEYS = [
 
 function stripTrailingSlash(url: string): string {
   return url.trim().replace(/\/+$/, '');
-}
-
-export function normalizeRelayMountUrl(raw: string): string | null {
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol !== 'https:' || !u.hostname) return null;
-    if (u.search || u.hash || u.username || u.password) return null;
-    const pathName =
-      !u.pathname || u.pathname === '/'
-        ? '/functions/v1/relay/'
-        : u.pathname.endsWith('/')
-          ? u.pathname
-          : `${u.pathname}/`;
-    return `${u.origin}${pathName}`;
-  } catch {
-    return null;
-  }
-}
-
-export function deriveDefaultRelayUrl(supabaseOrigin: string): string {
-  const valid = validateHttpsProjectUrl(supabaseOrigin);
-  return valid ? `${valid}/functions/v1/relay/` : '';
-}
-
-export function containsForbiddenSecretPattern(value: string): boolean {
-  const lower = value.toLowerCase();
-  return lower.includes('sb_secret_') || lower.includes('-----begin private key-----');
 }
 
 function sanitizeFirebase(raw: unknown): FirebasePublicConfig | undefined {

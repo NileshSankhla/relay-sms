@@ -2,10 +2,13 @@ import { STRINGS } from './strings.js';
 import type {
   DeviceLifecycleKind,
   DeviceRole,
+  FirebasePublicConfig,
   Installation,
   InviteTtlPreset,
   Route,
   RouteStatusKind,
+  RuntimeConfig,
+  WizardDraftConfig,
 } from './types.js';
 
 const HEX_32_RE = /^[0-9a-f]{32}$/;
@@ -44,6 +47,111 @@ export function validateHttpsProjectUrl(raw: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function normalizeRelayMountUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'https:' || !u.hostname) return null;
+    if (u.search || u.hash || u.username || u.password) return null;
+    const pathName =
+      !u.pathname || u.pathname === '/'
+        ? '/functions/v1/relay/'
+        : u.pathname.endsWith('/')
+          ? u.pathname
+          : `${u.pathname}/`;
+    return `${u.origin}${pathName}`;
+  } catch {
+    return null;
+  }
+}
+
+export function deriveDefaultRelayUrl(supabaseOrigin: string): string {
+  const valid = validateHttpsProjectUrl(supabaseOrigin);
+  return valid ? `${valid}/functions/v1/relay/` : '';
+}
+
+export function containsForbiddenSecretPattern(value: string): boolean {
+  const lower = value.toLowerCase();
+  return lower.includes('sb_secret_') || lower.includes('-----begin private key-----');
+}
+
+export function resolveInitialRelayOverride(supabaseUrl: string, relayUrl?: string): string {
+  const trimmed = (relayUrl ?? '').trim();
+  if (!trimmed) return '';
+  const derived = deriveDefaultRelayUrl(supabaseUrl);
+  const normalized = normalizeRelayMountUrl(trimmed);
+  if (derived && normalized === derived) return '';
+  return normalized ?? trimmed;
+}
+
+export function syncRelayOverrideOnUrlChange(
+  prevSupabaseUrl: string,
+  nextSupabaseUrl: string,
+  currentRelayOverride: string,
+): string {
+  const trimmed = currentRelayOverride.trim();
+  if (!trimmed) return '';
+  const prevDerived = deriveDefaultRelayUrl(prevSupabaseUrl);
+  const nextDerived = deriveDefaultRelayUrl(nextSupabaseUrl);
+  const normalizedOverride = normalizeRelayMountUrl(trimmed);
+  if ((prevDerived && normalizedOverride === prevDerived) || (nextDerived && normalizedOverride === nextDerived)) {
+    return '';
+  }
+  return currentRelayOverride;
+}
+
+export function resolveWizardDiagnosticsDraft(
+  draft: WizardDraftConfig,
+): { ok: true; config: RuntimeConfig; canSave: boolean } | { ok: false; error: string } {
+  const appId = (draft.firebase.appId ?? '').trim();
+  const fb: FirebasePublicConfig = {
+    projectId: draft.firebase.projectId.trim(),
+    senderId: draft.firebase.senderId.trim(),
+    apiKey: draft.firebase.apiKey.trim(),
+    senderAppId: draft.firebase.senderAppId.trim(),
+    receiverAppId: draft.firebase.receiverAppId.trim(),
+    ...(appId ? { appId } : {}),
+  };
+
+  if (
+    [
+      draft.supabaseUrl,
+      draft.publishableKey,
+      draft.relayUrl,
+      fb.projectId,
+      fb.senderId,
+      fb.apiKey,
+      appId,
+      fb.senderAppId,
+      fb.receiverAppId,
+    ].some(containsForbiddenSecretPattern)
+  ) {
+    return { ok: false, error: STRINGS.config.secretKeyRejectedError };
+  }
+
+  const validOrigin = validateHttpsProjectUrl(draft.supabaseUrl);
+  if (!validOrigin) {
+    return { ok: false, error: STRINGS.config.urlRequiredError };
+  }
+
+  const relayRaw = draft.relayUrl.trim();
+  const relayUrl = relayRaw ? normalizeRelayMountUrl(relayRaw) : deriveDefaultRelayUrl(validOrigin);
+  if (!relayUrl) {
+    return { ok: false, error: STRINGS.config.urlRequiredError };
+  }
+
+  const publishableKey = draft.publishableKey.trim();
+  const config: RuntimeConfig = {
+    supabaseUrl: validOrigin,
+    publishableKey,
+    relayUrl,
+  };
+  if (fb.projectId || fb.senderId || fb.apiKey || appId || fb.senderAppId || fb.receiverAppId) {
+    config.firebase = fb;
+  }
+
+  return { ok: true, config, canSave: publishableKey.length > 0 };
 }
 
 export function extractSupabaseProjectRef(supabaseUrl: string): string | null {
