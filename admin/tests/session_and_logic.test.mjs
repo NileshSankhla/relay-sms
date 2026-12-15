@@ -5,11 +5,17 @@ import { loadAdminModules } from './_load_src.mjs';
 const loaded = await loadAdminModules(['session', 'logic', 'strings']);
 const { AdminSessionStore, IDLE_TIMEOUT_MS, parseJwtClaims } = loaded.mods.session;
 const {
+  buildSetupWizardCommand,
+  buildSupabaseDashboardLinks,
+  classifyDeviceLifecycle,
   classifyRoute,
+  extractSupabaseProjectRef,
   formatCountdownMs,
   formatHexGroups,
+  formatInviteTtl,
   formatTimestamp,
   getActiveRoutesForReceiver,
+  INVITE_TTL_PRESETS,
   isValidTotpCode,
   validateHttpsProjectUrl,
   validateInviteInput,
@@ -122,21 +128,88 @@ test('AdminSessionStore keeps state in RAM only, enforces aal2, clears on signou
   assert.deepEqual(store.getInstallations(), []);
 });
 
-test('validateInviteInput enforces 1..32 Unicode code points, no control chars, and integer TTL 1..1440', () => {
+test('validateInviteInput enforces 1..32 Unicode code points, no control chars, and integer TTL 0 or 1..525600', () => {
   assert.deepEqual(validateInviteInput('sender', '  Phone 1  ', '1440'), {
     ok: true,
     role: 'sender',
     label: 'Phone 1',
     ttlMinutes: 1440,
   });
+  assert.deepEqual(validateInviteInput('sender', 'Test', 0), {
+    ok: true,
+    role: 'sender',
+    label: 'Test',
+    ttlMinutes: 0,
+  });
+  assert.deepEqual(validateInviteInput('receiver', 'Test', '10080'), {
+    ok: true,
+    role: 'receiver',
+    label: 'Test',
+    ttlMinutes: 10080,
+  });
+  assert.deepEqual(validateInviteInput('receiver', 'Test', 525600), {
+    ok: true,
+    role: 'receiver',
+    label: 'Test',
+    ttlMinutes: 525600,
+  });
   assert.equal(validateInviteInput('receiver', 'a'.repeat(32), 1).ok, true);
   assert.equal(validateInviteInput('receiver', 'a'.repeat(33), 1).ok, false);
   assert.equal(validateInviteInput('receiver', '   ', 1).ok, false);
   assert.equal(validateInviteInput('sender', 'bad\nlabel', 10).ok, false);
-  assert.equal(validateInviteInput('sender', 'ok', 0).ok, false);
-  assert.equal(validateInviteInput('sender', 'ok', 1441).ok, false);
+  assert.equal(validateInviteInput('sender', 'ok', '').ok, false);
+  assert.equal(validateInviteInput('sender', 'ok', '   ').ok, false);
+  assert.equal(validateInviteInput('sender', 'ok', -1).ok, false);
+  assert.equal(validateInviteInput('sender', 'ok', 525601).ok, false);
   assert.equal(validateInviteInput('sender', 'ok', '12.5').ok, false);
   assert.equal(validateInviteInput('other', 'ok', 10).ok, false);
+});
+
+test('Supabase ref extraction, dashboard links, CLI command builder, invite presets, and device lifecycle classification', () => {
+  const ref = 'abcdefghijklmnopqrst';
+  assert.equal(extractSupabaseProjectRef(`https://${ref}.supabase.co/`), ref);
+  assert.equal(extractSupabaseProjectRef('https://short.supabase.co'), null);
+  assert.equal(extractSupabaseProjectRef('https://evil-example.com'), null);
+
+  const links = buildSupabaseDashboardLinks(`https://${ref}.supabase.co`);
+  assert.equal(links.ref, ref);
+  assert.equal(links.home, `https://supabase.com/dashboard/project/${ref}`);
+  assert.equal(links.apiKeys, `https://supabase.com/dashboard/project/${ref}/settings/api-keys`);
+  assert.equal(links.authProviders, `https://supabase.com/dashboard/project/${ref}/auth/providers`);
+  assert.equal(links.authMfa, `https://supabase.com/dashboard/project/${ref}/auth/mfa`);
+
+  const fallbackLinks = buildSupabaseDashboardLinks('https://custom-host.example.com');
+  assert.equal(fallbackLinks.ref, null);
+  assert.equal(fallbackLinks.home, 'https://supabase.com/dashboard');
+  assert.equal(fallbackLinks.apiKeys, 'https://supabase.com/dashboard');
+
+  assert.equal(
+    buildSetupWizardCommand(`https://${ref}.supabase.co`, 'https://alice.github.io/relay-sms/'),
+    `node tools/setup_wizard.mjs --ref ${ref} --origin https://alice.github.io`,
+  );
+  assert.equal(buildSetupWizardCommand('', 'http://insecure.local'), 'node tools/setup_wizard.mjs');
+
+  assert.deepEqual(
+    INVITE_TTL_PRESETS.map((p) => p.minutes),
+    [60, 1440, 10080, 43200, 0],
+  );
+  assert.match(formatInviteTtl(0), /never/i);
+  assert.match(formatInviteTtl(10080), /7 days/i);
+
+  const s1 = '00'.repeat(16);
+  const s2 = '11'.repeat(16);
+  const s3 = '22'.repeat(16);
+  const s4 = '33'.repeat(16);
+  const r1 = '44'.repeat(16);
+  const routes = [
+    { sender: s3, receiver: r1, active: false, sender_confirmation: { nonce_hash: 'aa'.repeat(32), self_fp: s3, peer_fp: r1 }, receiver_confirmation: null },
+    { sender: s4, receiver: r1, active: true, sender_confirmation: null, receiver_confirmation: null },
+  ];
+  assert.equal(classifyDeviceLifecycle({ id: s1, role: 'sender', label: 'S1', revoked: false, has_push_token: false }, routes), 'enrolled');
+  assert.equal(classifyDeviceLifecycle({ id: s2, role: 'sender', label: 'S2', revoked: false, has_push_token: true }, routes), 'push_ready');
+  assert.equal(classifyDeviceLifecycle({ id: s3, role: 'sender', label: 'S3', revoked: false, has_push_token: true }, routes), 'paired');
+  assert.equal(classifyDeviceLifecycle({ id: s4, role: 'sender', label: 'S4', revoked: false, has_push_token: true }, routes), 'route_active');
+  assert.equal(classifyDeviceLifecycle({ id: s4, role: 'sender', label: 'S4', revoked: true, has_push_token: false }, routes), 'revoked');
 });
 
 test('classifyRoute detects active, ready, awaiting_peer, mismatch, revoked_peer, and inactive states', () => {

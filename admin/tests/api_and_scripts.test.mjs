@@ -22,7 +22,7 @@ const adminDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const repoRoot = path.resolve(adminDir, '..');
 
 const loaded = await loadAdminModules(['api']);
-const { RelayAdminApi, loadRuntimeConfig } = loaded.mods.api;
+const { RelayAdminApi, loadRuntimeConfig, runIntegrationDiagnostics } = loaded.mods.api;
 
 test.after(() => loaded.cleanup());
 
@@ -399,4 +399,132 @@ test('tools/bootstrap_admin.mjs verifyTargetRef allows --allow-unlisted or TTY c
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('RelayAdminApi preserves fcm_configured/has_push_token and accepts ttl_minutes 0 and 525600', async () => {
+  const seenInvites = [];
+  const api = new RelayAdminApi(
+    () => ({ supabaseUrl: 'https://demo.supabase.co', publishableKey: 'sb_publishable_demo' }),
+    async (url, init = {}) => {
+      const u = String(url);
+      if (u.endsWith('/v2/admin/create-invite')) {
+        seenInvites.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ invite: 'ef'.repeat(32) }), { status: 200 });
+      }
+      if (u.endsWith('/v2/admin/registry')) {
+        return new Response(
+          JSON.stringify({
+            fcm_configured: true,
+            installations: [
+              { id: '00'.repeat(16), role: 'sender', label: 'Pixel', revoked: false, has_push_token: true },
+              { id: '11'.repeat(16), role: 'receiver', label: 'Tablet', revoked: false, has_push_token: false },
+            ],
+            routes: [],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    },
+  );
+
+  const aal2 = makeJwt('aal2');
+  assert.equal(await api.createInvite(aal2, { role: 'sender', label: 'Pixel', ttl_minutes: 0 }), 'ef'.repeat(32));
+  assert.equal(await api.createInvite(aal2, { role: 'receiver', label: 'Tablet', ttl_minutes: 525600 }), 'ef'.repeat(32));
+  assert.deepEqual(seenInvites.map((x) => x.ttl_minutes), [0, 525600]);
+
+  const reg = await api.fetchRegistry(aal2);
+  assert.equal(reg.fcm_configured, true);
+  assert.equal(reg.installations[0].has_push_token, true);
+  assert.equal(reg.installations[1].has_push_token, false);
+});
+
+test('runIntegrationDiagnostics and checkIntegrationStatus report Edge health, CORS, Auth, Admin MFA, FCM secrets, and device push readiness', async () => {
+  const config = {
+    supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co',
+    publishableKey: 'sb_publishable_demo_key_1234',
+  };
+
+  // 1. Signed-out check: Edge & Auth OK (with signup warning), admin/FCM/push pending
+  const signedOutReport = await runIntegrationDiagnostics({
+    config,
+    fetchImpl: async (url, init = {}) => {
+      const u = String(url);
+      if (u.endsWith('/functions/v1/relay/health')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (u.endsWith('/auth/v1/settings')) {
+        assert.equal(init.headers?.apikey, config.publishableKey);
+        return new Response(JSON.stringify({ disable_signup: false }), { status: 200 });
+      }
+      throw new Error(`Unexpected call ${u}`);
+    },
+  });
+  assert.equal(signedOutReport.edgeReachable, true);
+  assert.equal(signedOutReport.corsOk, true);
+  assert.equal(signedOutReport.authReachable, true);
+  assert.equal(signedOutReport.emailSignupDisabled, false);
+  assert.equal(signedOutReport.adminVerified, null);
+  assert.equal(signedOutReport.fcmConfigured, null);
+  assert.equal(signedOutReport.checks.find((c) => c.id === 'edge_health')?.status, 'pass');
+  assert.equal(signedOutReport.checks.find((c) => c.id === 'auth_settings')?.status, 'warn');
+  assert.equal(signedOutReport.checks.find((c) => c.id === 'admin_access')?.status, 'pending');
+
+  // 2. Signed-in check with FCM configured & mixed device tokens
+  const api = new RelayAdminApi(
+    () => config,
+    async (url) => {
+      const u = String(url);
+      if (u.endsWith('/functions/v1/relay/health')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (u.endsWith('/auth/v1/settings')) {
+        return new Response(JSON.stringify({ disable_signup: true }), { status: 200 });
+      }
+      if (u.endsWith('/functions/v1/relay/v2/admin/registry')) {
+        return new Response(
+          JSON.stringify({
+            fcm_configured: false,
+            installations: [
+              { id: '00'.repeat(16), role: 'sender', label: 'S1', revoked: false, has_push_token: true },
+              { id: '11'.repeat(16), role: 'receiver', label: 'R1', revoked: false, has_push_token: false },
+            ],
+            routes: [],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    },
+  );
+  const signedInReport = await api.checkIntegrationStatus(makeJwt('aal2'));
+  assert.equal(signedInReport.adminVerified, true);
+  assert.equal(signedInReport.fcmConfigured, false);
+  assert.equal(signedInReport.totalDevices, 2);
+  assert.equal(signedInReport.pushReadyDevices, 1);
+  assert.equal(signedInReport.checks.find((c) => c.id === 'auth_settings')?.status, 'pass');
+  assert.equal(signedInReport.checks.find((c) => c.id === 'admin_access')?.status, 'pass');
+  assert.equal(signedInReport.checks.find((c) => c.id === 'fcm_secrets')?.status, 'warn');
+  assert.equal(signedInReport.checks.find((c) => c.id === 'device_push')?.status, 'warn');
+
+  // 3. CORS blocked on /health & 403 on admin registry
+  const corsFailReport = await runIntegrationDiagnostics({
+    config,
+    aal2Token: makeJwt('aal2'),
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith('/functions/v1/relay/health')) {
+        throw new TypeError('CORS blocked');
+      }
+      if (u.endsWith('/auth/v1/settings')) {
+        return new Response(JSON.stringify({ disable_signup: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: 'request_failed' }), { status: 403 });
+    },
+  });
+  assert.equal(corsFailReport.edgeReachable, false);
+  assert.equal(corsFailReport.corsOk, false);
+  assert.equal(corsFailReport.adminVerified, false);
+  assert.equal(corsFailReport.checks.find((c) => c.id === 'edge_health')?.status, 'fail');
+  assert.equal(corsFailReport.checks.find((c) => c.id === 'admin_access')?.status, 'fail');
 });

@@ -1,6 +1,6 @@
 import { deriveDefaultRelayUrl, normalizeRelayMountUrl } from './instance_store.js';
 import { isValidHex64, validateHttpsProjectUrl } from './logic.js';
-import type { DeviceRole, RuntimeConfig } from './types.js';
+import type { DeviceRole, FirebasePublicConfig, RuntimeConfig } from './types.js';
 
 export interface SetupBundle {
   json: string;
@@ -16,10 +16,16 @@ function encodeUtf8Base64Url(text: string): string {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+export function resolveFirebaseAppIdForRole(fb: FirebasePublicConfig, role: DeviceRole): string {
+  const unified = fb.appId?.trim() ?? '';
+  if (unified) return unified;
+  return (role === 'sender' ? fb.senderAppId : fb.receiverAppId).trim();
+}
+
 export function hasFirebaseForRole(cfg: RuntimeConfig, role: DeviceRole): boolean {
   const fb = cfg.firebase;
   if (!fb) return false;
-  const appId = role === 'sender' ? fb.senderAppId.trim() : fb.receiverAppId.trim();
+  const appId = resolveFirebaseAppIdForRole(fb, role);
   return Boolean(
     fb.projectId.trim() &&
       /^\d{4,32}$/.test(fb.senderId.trim()) &&
@@ -42,7 +48,7 @@ export function buildSetupBundle(
   if (!isValidHex64(cleanInvite)) return null;
 
   const fb = cfg.firebase!;
-  const firebaseAppId = (role === 'sender' ? fb.senderAppId : fb.receiverAppId).trim();
+  const firebaseAppId = resolveFirebaseAppIdForRole(fb, role);
   const payload = {
     v: 1,
     role,

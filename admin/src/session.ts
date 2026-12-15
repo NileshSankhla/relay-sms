@@ -3,6 +3,7 @@ import type {
   AuthStage,
   HealthState,
   Installation,
+  IntegrationDiagnosticReport,
   IssuedInvite,
   JwtClaims,
   Route,
@@ -22,9 +23,11 @@ const KEY_ISSUED_INVITE = 'issued_invite';
 const KEY_INSTALLATIONS = 'installations';
 const KEY_ROUTES = 'routes';
 const KEY_AUDIT = 'audit';
+const KEY_FCM_CONFIGURED = 'fcm_configured';
 const KEY_LAST_SYNCED_MS = 'last_synced_ms';
 const KEY_LAST_ACTIVITY_MS = 'last_activity_ms';
 const KEY_HEALTH = 'health';
+const KEY_DIAGNOSTICS = 'diagnostics';
 
 function decodeBase64UrlToUtf8(input: string): string {
   const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
@@ -75,6 +78,7 @@ export class AdminSessionStore {
     this.state.set(KEY_INSTALLATIONS, [] as Installation[]);
     this.state.set(KEY_ROUTES, [] as Route[]);
     this.state.set(KEY_AUDIT, [] as AuditEntry[]);
+    this.state.set(KEY_FCM_CONFIGURED, null);
     this.state.set(KEY_HEALTH, {
       checked: false,
       publicHealthOk: null,
@@ -82,6 +86,7 @@ export class AdminSessionStore {
       adminApiOk: null,
       detail: null,
     } satisfies HealthState);
+    this.state.set(KEY_DIAGNOSTICS, null);
   }
 
   setConfig(config: RuntimeConfig, preconfigured = false): void {
@@ -91,12 +96,14 @@ export class AdminSessionStore {
     };
     if (config.relayUrl?.trim()) clean.relayUrl = config.relayUrl.trim();
     if (config.firebase) {
+      const appId = config.firebase.appId?.trim() ?? '';
       clean.firebase = {
         projectId: config.firebase.projectId.trim(),
         senderId: config.firebase.senderId.trim(),
         apiKey: config.firebase.apiKey.trim(),
         senderAppId: config.firebase.senderAppId.trim(),
         receiverAppId: config.firebase.receiverAppId.trim(),
+        ...(appId ? { appId } : {}),
       };
     }
     this.config = clean;
@@ -154,6 +161,11 @@ export class AdminSessionStore {
     return (this.state.get(KEY_AUDIT) as AuditEntry[] | undefined) ?? [];
   }
 
+  getFcmConfigured(): boolean | null {
+    const val = this.state.get(KEY_FCM_CONFIGURED);
+    return typeof val === 'boolean' ? val : null;
+  }
+
   getLastSyncedMs(): number | null {
     return (this.state.get(KEY_LAST_SYNCED_MS) as number | undefined) ?? null;
   }
@@ -172,6 +184,14 @@ export class AdminSessionStore {
 
   setHealth(health: HealthState): void {
     this.state.set(KEY_HEALTH, health);
+  }
+
+  getDiagnostics(): IntegrationDiagnosticReport | null {
+    return (this.state.get(KEY_DIAGNOSTICS) as IntegrationDiagnosticReport | undefined) ?? null;
+  }
+
+  setDiagnostics(report: IntegrationDiagnosticReport | null): void {
+    this.state.set(KEY_DIAGNOSTICS, report);
   }
 
   beginMfaVerify(accessToken: string, claims: JwtClaims, factors: TotpFactor[]): void {
@@ -204,10 +224,16 @@ export class AdminSessionStore {
     this.touchActivity();
   }
 
-  setDashboardData(installations: Installation[], routes: Route[], audit: AuditEntry[]): void {
+  setDashboardData(
+    installations: Installation[],
+    routes: Route[],
+    audit: AuditEntry[],
+    fcmConfigured: boolean | null = null,
+  ): void {
     this.state.set(KEY_INSTALLATIONS, installations);
     this.state.set(KEY_ROUTES, routes);
     this.state.set(KEY_AUDIT, audit);
+    this.state.set(KEY_FCM_CONFIGURED, fcmConfigured);
     this.state.set(KEY_LAST_SYNCED_MS, this.now());
   }
 

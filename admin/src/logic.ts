@@ -1,9 +1,27 @@
 import { STRINGS } from './strings.js';
-import type { DeviceRole, Installation, Route, RouteStatusKind } from './types.js';
+import type {
+  DeviceLifecycleKind,
+  DeviceRole,
+  Installation,
+  InviteTtlPreset,
+  Route,
+  RouteStatusKind,
+} from './types.js';
 
 const HEX_32_RE = /^[0-9a-f]{32}$/;
 const HEX_64_RE = /^[0-9a-f]{64}$/;
 const TOTP_CODE_RE = /^\d{6}$/;
+const SUPABASE_REF_RE = /^[a-z0-9]{20}$/;
+
+export const INVITE_TTL_PRESETS: readonly InviteTtlPreset[] = [
+  { id: '1h', minutes: 60, label: STRINGS.invites.preset1h },
+  { id: '24h', minutes: 1440, label: STRINGS.invites.preset24h },
+  { id: '7d', minutes: 10080, label: STRINGS.invites.preset7d },
+  { id: '30d', minutes: 43200, label: STRINGS.invites.preset30d },
+  { id: 'never', minutes: 0, label: STRINGS.invites.presetNever },
+];
+
+export const DEFAULT_INVITE_TTL_MINUTES = 10080;
 
 export function isValidHex32(value: string): boolean {
   return HEX_32_RE.test(value);
@@ -28,6 +46,61 @@ export function validateHttpsProjectUrl(raw: string): string | null {
   }
 }
 
+export function extractSupabaseProjectRef(supabaseUrl: string): string | null {
+  const origin = validateHttpsProjectUrl(supabaseUrl);
+  if (!origin) return null;
+  try {
+    const host = new URL(origin).hostname.toLowerCase();
+    const match = /^([a-z0-9]{20})\.supabase\.co$/.exec(host);
+    return match && SUPABASE_REF_RE.test(match[1]!) ? match[1]! : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface SupabaseDashboardLinks {
+  home: string;
+  apiKeys: string;
+  authProviders: string;
+  authMfa: string;
+  ref: string | null;
+}
+
+export function buildSupabaseDashboardLinks(supabaseUrl: string): SupabaseDashboardLinks {
+  const ref = extractSupabaseProjectRef(supabaseUrl);
+  const dashboardHome = 'https://supabase.com/dashboard';
+  if (!ref || !SUPABASE_REF_RE.test(ref)) {
+    return {
+      home: dashboardHome,
+      apiKeys: dashboardHome,
+      authProviders: dashboardHome,
+      authMfa: dashboardHome,
+      ref: null,
+    };
+  }
+  const projectBase = `https://supabase.com/dashboard/project/${ref}`;
+  return {
+    home: projectBase,
+    apiKeys: `${projectBase}/settings/api-keys`,
+    authProviders: `${projectBase}/auth/providers`,
+    authMfa: `${projectBase}/auth/mfa`,
+    ref,
+  };
+}
+
+export function buildSetupWizardCommand(supabaseUrl: string, currentOrigin?: string | null): string {
+  const ref = extractSupabaseProjectRef(supabaseUrl);
+  const cleanOrigin = currentOrigin ? validateHttpsProjectUrl(currentOrigin) : null;
+  const parts = ['node tools/setup_wizard.mjs'];
+  if (ref && SUPABASE_REF_RE.test(ref)) {
+    parts.push(`--ref ${ref}`);
+  }
+  if (cleanOrigin) {
+    parts.push(`--origin ${cleanOrigin}`);
+  }
+  return parts.join(' ');
+}
+
 export function validateInviteInput(
   roleRaw: string,
   labelRaw: string,
@@ -46,12 +119,23 @@ export function validateInviteInput(
     return { ok: false, error: STRINGS.invites.validationLabel };
   }
 
+  if (typeof ttlRaw === 'string' && ttlRaw.trim() === '') {
+    return { ok: false, error: STRINGS.invites.validationTtl };
+  }
   const ttl = typeof ttlRaw === 'number' ? ttlRaw : Number(String(ttlRaw).trim());
-  if (!Number.isInteger(ttl) || ttl < 1 || ttl > 1440) {
+  const validTtl = ttl === 0 || (Number.isInteger(ttl) && ttl >= 1 && ttl <= 525600);
+  if (!validTtl) {
     return { ok: false, error: STRINGS.invites.validationTtl };
   }
 
   return { ok: true, role, label, ttlMinutes: ttl };
+}
+
+export function formatInviteTtl(ttlMinutes: number): string {
+  if (ttlMinutes === 0) return STRINGS.invites.neverExpireLabel;
+  const preset = INVITE_TTL_PRESETS.find((p) => p.minutes === ttlMinutes);
+  if (preset) return `${preset.label} (${ttlMinutes} ${STRINGS.invites.ttlUnit})`;
+  return `${ttlMinutes} ${STRINGS.invites.ttlUnit}`;
 }
 
 export function formatHexGroups(hex: string, groupSize = 4): string {
@@ -164,6 +248,24 @@ export function classifyRoute(
     canCloseWindow: false,
     canUnpair: false,
   };
+}
+
+export function classifyDeviceLifecycle(
+  dev: Installation,
+  routes: readonly Route[],
+): DeviceLifecycleKind {
+  if (dev.revoked) return 'revoked';
+  const related = routes.filter((r) => r.sender === dev.id || r.receiver === dev.id);
+  if (related.some((r) => r.active)) return 'route_active';
+  if (
+    related.some(
+      (r) => r.sender_confirmation !== null || r.receiver_confirmation !== null,
+    )
+  ) {
+    return 'paired';
+  }
+  if (dev.has_push_token === true) return 'push_ready';
+  return 'enrolled';
 }
 
 export function getActiveRoutesForReceiver(receiverId: string, routes: readonly Route[]): Route[] {

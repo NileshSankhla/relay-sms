@@ -1,17 +1,25 @@
 import { ApiError, RelayAdminApi } from './api.js';
 import {
   clearSavedPublicConfig,
+  containsForbiddenSecretPattern,
   deriveDefaultRelayUrl,
   normalizeRelayMountUrl,
   parseGoogleServicesJson,
   savePublicConfig,
 } from './instance_store.js';
 import {
+  buildSetupWizardCommand,
+  buildSupabaseDashboardLinks,
+  classifyDeviceLifecycle,
   classifyRoute,
+  DEFAULT_INVITE_TTL_MINUTES,
+  extractSupabaseProjectRef,
   formatCountdownMs,
   formatHexGroups,
+  formatInviteTtl,
   formatTimestamp,
   getActiveRoutesForReceiver,
+  INVITE_TTL_PRESETS,
   isValidTotpCode,
   shortHex,
   validateHttpsProjectUrl,
@@ -22,10 +30,13 @@ import { AdminSessionStore } from './session.js';
 import { buildSetupBundle } from './setup_payload.js';
 import { STRINGS } from './strings.js';
 import type {
+  DeviceLifecycleKind,
   DeviceRole,
+  DiagnosticStatus,
   FirebasePublicConfig,
   HealthState,
   Installation,
+  IntegrationDiagnosticReport,
   RouteStatusKind,
   RuntimeConfig,
 } from './types.js';
@@ -33,6 +44,8 @@ import type {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 type StatusTone = 'info' | 'ok' | 'error';
+type BadgeTone = 'neutral' | 'ok' | 'warn' | 'bad';
+type IconKind = 'shield' | 'check' | 'warn' | 'fail' | 'clock' | 'upload' | 'external' | 'link';
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -45,8 +58,82 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function makeBadge(text: string, tone: 'neutral' | 'ok' | 'warn' | 'bad'): HTMLSpanElement {
+function makeBadge(text: string, tone: BadgeTone): HTMLSpanElement {
   return el('span', `badge badge-${tone}`, text);
+}
+
+function makeSvgIcon(kind: IconKind, className = 'icon-svg'): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('class', className);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.65');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+
+  const addPath = (d: string): void => {
+    const p = document.createElementNS(SVG_NS, 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+  };
+  const addCircle = (cx: number, cy: number, r: number): void => {
+    const c = document.createElementNS(SVG_NS, 'circle');
+    c.setAttribute('cx', String(cx));
+    c.setAttribute('cy', String(cy));
+    c.setAttribute('r', String(r));
+    svg.append(c);
+  };
+
+  switch (kind) {
+    case 'shield':
+      addPath('M8 1.75L13 3.75V7.6C13 10.75 10.9 13.3 8 14.25C5.1 13.3 3 10.75 3 7.6V3.75L8 1.75Z');
+      break;
+    case 'check':
+      addCircle(8, 8, 6.25);
+      addPath('M5.3 8.2L7.1 10L10.8 6.1');
+      break;
+    case 'warn':
+      addPath('M8 2.25L14 13.25H2L8 2.25Z');
+      addPath('M8 6.25V9.25');
+      addPath('M8 11.4H8.01');
+      break;
+    case 'fail':
+      addCircle(8, 8, 6.25);
+      addPath('M5.75 5.75L10.25 10.25');
+      addPath('M10.25 5.75L5.75 10.25');
+      break;
+    case 'clock':
+      addCircle(8, 8, 6.25);
+      addPath('M8 4.5V8L10.5 9.5');
+      break;
+    case 'upload':
+      addPath('M8 10.5V2.75');
+      addPath('M4.75 5.75L8 2.5L11.25 5.75');
+      addPath('M2.5 11.25V13.25H13.5V11.25');
+      break;
+    case 'external':
+      addPath('M6.5 3.25H3.25V12.75H12.75V9.5');
+      addPath('M9.25 2.75H13.25V6.75');
+      addPath('M7.25 8.75L13.25 2.75');
+      break;
+    case 'link':
+      addPath('M6.5 9.5L9.5 6.5');
+      addPath('M5.5 7.2L4.1 8.6C3.1 9.6 3.1 11.2 4.1 12.2C5.1 13.2 6.7 13.2 7.7 12.2L9.1 10.8');
+      addPath('M10.5 8.8L11.9 7.4C12.9 6.4 12.9 4.8 11.9 3.8C10.9 2.8 9.3 2.8 8.3 3.8L6.9 5.2');
+      break;
+  }
+  return svg;
+}
+
+function makeExternalAnchor(href: string, label: string, className = 'shortcut-link'): HTMLAnchorElement {
+  const a = el('a', className);
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.append(el('span', undefined, label), makeSvgIcon('external', 'icon-svg icon-sm'));
+  return a;
 }
 
 function randomFriendlySuffix(): string {
@@ -55,17 +142,29 @@ function randomFriendlySuffix(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+function getBrowserOrigin(): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    return validateHttpsProjectUrl(window.location.origin);
+  } catch {
+    return null;
+  }
+}
+
 export class AdminPanelController {
   private readonly root: HTMLElement;
   private readonly store: AdminSessionStore;
   private readonly api: RelayAdminApi;
 
   private busy = false;
-  private configOverrideOpen = false;
+  private wizardOpen = false;
+  private diagnosticsRunning = false;
   private statusMessage = '';
   private statusTone: StatusTone = 'info';
 
   private healthEl!: HTMLDivElement;
+  private wizardNavBtn!: HTMLButtonElement;
+  private primaryNavBtn!: HTMLButtonElement;
   private statusBannerEl!: HTMLDivElement;
   private sessionMetaEl!: HTMLDivElement;
   private idleTimerEl!: HTMLSpanElement;
@@ -80,21 +179,52 @@ export class AdminPanelController {
     this.buildShell();
   }
 
+  setWizardOpen(open: boolean): void {
+    this.wizardOpen = open;
+  }
+
+  isWizardOpen(): boolean {
+    return this.wizardOpen;
+  }
+
   private buildShell(): void {
     const shell = el('div', 'shell');
 
     const header = el('header', 'top-header');
     const brand = el('div', 'brand');
-    brand.append(
+    const titleRow = el('div', 'brand-title-row');
+    titleRow.append(
+      makeSvgIcon('shield', 'brand-mark'),
       el('h1', 'app-title', STRINGS.app.title),
+    );
+    brand.append(
+      titleRow,
       el('p', 'app-subtitle', STRINGS.app.subtitle),
     );
 
     const headerControls = el('div', 'header-controls');
+    const navRow = el('div', 'header-nav-row');
+
+    this.primaryNavBtn = el('button', 'btn btn-nav', STRINGS.app.signInNavButton);
+    this.primaryNavBtn.type = 'button';
+    this.primaryNavBtn.addEventListener('click', () => {
+      this.wizardOpen = false;
+      this.render();
+    });
+
+    this.wizardNavBtn = el('button', 'btn btn-nav', STRINGS.app.setupWizardButton);
+    this.wizardNavBtn.type = 'button';
+    this.wizardNavBtn.addEventListener('click', () => {
+      this.wizardOpen = true;
+      this.render();
+    });
+
     this.healthEl = el('div', 'health-pill', STRINGS.health.checking);
+    navRow.append(this.primaryNavBtn, this.wizardNavBtn, this.healthEl);
+
     this.sessionMetaEl = el('div', 'session-meta');
     this.idleTimerEl = el('span', 'idle-badge');
-    this.refreshHeaderBtn = el('button', 'btn btn-secondary', STRINGS.app.refreshAll);
+    this.refreshHeaderBtn = el('button', 'btn btn-secondary btn-sm', STRINGS.app.refreshAll);
     this.refreshHeaderBtn.type = 'button';
     this.refreshHeaderBtn.addEventListener('click', () => {
       void this.runAction(async () => {
@@ -102,14 +232,14 @@ export class AdminPanelController {
       });
     });
 
-    this.signOutBtn = el('button', 'btn btn-danger-outline', STRINGS.app.signOut);
+    this.signOutBtn = el('button', 'btn btn-danger-outline btn-sm', STRINGS.app.signOut);
     this.signOutBtn.type = 'button';
     this.signOutBtn.addEventListener('click', () => {
       void this.signOutWithMessage(STRINGS.auth.signedOutNotice, 'info');
     });
 
     this.sessionMetaEl.append(this.idleTimerEl, this.refreshHeaderBtn, this.signOutBtn);
-    headerControls.append(this.healthEl, this.sessionMetaEl);
+    headerControls.append(navRow, this.sessionMetaEl);
     header.append(brand, headerControls);
 
     this.statusBannerEl = el('div', 'status-banner');
@@ -168,6 +298,20 @@ export class AdminPanelController {
       : STRINGS.health.unhealthyAdminFail;
   }
 
+  private updateHeaderNav(stage: string): void {
+    const inMfaStep = stage === 'mfa_verify' || stage === 'mfa_enroll';
+    this.primaryNavBtn.hidden = inMfaStep;
+    this.wizardNavBtn.hidden = inMfaStep;
+
+    this.primaryNavBtn.textContent =
+      stage === 'authenticated' ? STRINGS.app.controlPlaneButton : STRINGS.app.signInNavButton;
+    this.primaryNavBtn.className = this.wizardOpen ? 'btn btn-nav' : 'btn btn-nav btn-nav-active';
+    this.primaryNavBtn.setAttribute('aria-pressed', this.wizardOpen ? 'false' : 'true');
+
+    this.wizardNavBtn.className = this.wizardOpen ? 'btn btn-nav btn-nav-active' : 'btn btn-nav';
+    this.wizardNavBtn.setAttribute('aria-pressed', this.wizardOpen ? 'true' : 'false');
+  }
+
   updateIdleCountdown(): void {
     const stage = this.store.getStage();
     if (stage === 'signed_out') {
@@ -186,6 +330,24 @@ export class AdminPanelController {
     const health = await this.api.probeHealth(adminApiOk);
     this.store.setHealth(health);
     this.renderHealth(health);
+  }
+
+  async runIntegrationCheck(overrideConfig?: RuntimeConfig): Promise<void> {
+    if (this.diagnosticsRunning) return;
+    this.diagnosticsRunning = true;
+    this.render();
+    try {
+      const aal2Token =
+        this.store.getStage() === 'authenticated' ? this.store.getAccessToken() : null;
+      const report = overrideConfig
+        ? await new RelayAdminApi(() => overrideConfig).checkIntegrationStatus(aal2Token)
+        : await this.api.checkIntegrationStatus(aal2Token);
+      this.store.setDiagnostics(report);
+      await this.refreshHealth(report.adminVerified);
+    } finally {
+      this.diagnosticsRunning = false;
+      this.render();
+    }
   }
 
   async signOutWithMessage(message: string, tone: StatusTone): Promise<void> {
@@ -239,7 +401,9 @@ export class AdminPanelController {
       this.api.fetchRegistry(token),
       this.api.fetchAuditList(token),
     ]);
-    this.store.setDashboardData(registry.installations, registry.routes, audit.entries);
+    const fcmConfigured =
+      typeof registry.fcm_configured === 'boolean' ? registry.fcm_configured : null;
+    this.store.setDashboardData(registry.installations, registry.routes, audit.entries, fcmConfigured);
     await this.refreshHealth(true);
     this.render();
   }
@@ -250,10 +414,8 @@ export class AdminPanelController {
     this.updateIdleCountdown();
 
     const stage = this.store.getStage();
-    if (stage === 'signed_out') {
-      this.mainContainerEl.replaceChildren(this.renderSignInView());
-      return;
-    }
+    this.updateHeaderNav(stage);
+
     if (stage === 'mfa_verify') {
       this.mainContainerEl.replaceChildren(this.renderMfaVerifyView());
       return;
@@ -262,7 +424,541 @@ export class AdminPanelController {
       this.mainContainerEl.replaceChildren(this.renderMfaEnrollView());
       return;
     }
+    if (this.wizardOpen) {
+      this.mainContainerEl.replaceChildren(this.renderSetupWizardView());
+      return;
+    }
+    if (stage === 'signed_out') {
+      this.mainContainerEl.replaceChildren(this.renderSignInView());
+      return;
+    }
     this.mainContainerEl.replaceChildren(this.renderDashboardView());
+  }
+
+  private renderSetupWizardView(): HTMLElement {
+    const wrap = el('div', 'wizard-layout');
+    const cfg = this.store.getConfig();
+    const isAuthenticated = this.store.getStage() === 'authenticated';
+
+    const topBar = el('section', 'card wizard-intro-card');
+    const introHead = el('div', 'section-header-row');
+    const introCopy = el('div');
+    introCopy.append(
+      el('h2', 'card-title', STRINGS.wizard.title),
+      el('p', 'card-hint', STRINGS.wizard.subtitle),
+    );
+    const introActions = el('div', 'button-row');
+    const proceedBtn = el(
+      'button',
+      'btn btn-primary',
+      isAuthenticated ? STRINGS.wizard.backToControlPlane : STRINGS.wizard.backToSignIn,
+    );
+    proceedBtn.type = 'button';
+    proceedBtn.addEventListener('click', () => {
+      this.wizardOpen = false;
+      this.render();
+    });
+    introActions.append(proceedBtn);
+    if (this.store.hasConfig()) {
+      const forgetBtn = el('button', 'btn btn-secondary', STRINGS.app.forgetSavedConfig);
+      forgetBtn.type = 'button';
+      forgetBtn.addEventListener('click', () => {
+        clearSavedPublicConfig();
+        this.store.setConfig({ supabaseUrl: '', publishableKey: '' }, false);
+        this.store.setDiagnostics(null);
+        this.setStatus(STRINGS.app.savedConfigCleared, 'info');
+        this.render();
+      });
+      introActions.append(forgetBtn);
+    }
+    introHead.append(introCopy, introActions);
+    topBar.append(introHead);
+
+    // Step 1: Supabase Connection
+    const step1 = el('section', 'card wizard-step');
+    step1.append(
+      el('h3', 'step-title', STRINGS.wizard.step1Title),
+      el('p', 'card-hint', STRINGS.wizard.step1Hint),
+    );
+
+    const linksRow = el('div', 'shortcut-bar');
+    linksRow.append(el('span', 'shortcut-label', STRINGS.wizard.step1LinksLabel));
+    const initLinks = buildSupabaseDashboardLinks(cfg.supabaseUrl);
+    const linkHome = makeExternalAnchor(initLinks.home, STRINGS.wizard.linkSupabaseDashboard);
+    const linkApiKeys = makeExternalAnchor(initLinks.apiKeys, STRINGS.wizard.linkSupabaseApiKeys);
+    const linkAuthEmail = makeExternalAnchor(
+      initLinks.authProviders,
+      STRINGS.wizard.linkSupabaseAuthProviders,
+    );
+    const linkAuthMfa = makeExternalAnchor(initLinks.authMfa, STRINGS.wizard.linkSupabaseAuthMfa);
+    const refBadge = makeBadge(
+      initLinks.ref ? `${STRINGS.wizard.step1RefDetectedPrefix} ${initLinks.ref}` : STRINGS.wizard.step1RefPending,
+      initLinks.ref ? 'ok' : 'neutral',
+    );
+    linksRow.append(linkHome, linkApiKeys, linkAuthEmail, linkAuthMfa, refBadge);
+    step1.append(linksRow);
+
+    const step1Grid = el('div', 'form-grid-2');
+
+    const urlGroup = el('label', 'field-label', STRINGS.config.supabaseUrlLabel);
+    const urlInput = el('input', 'field-input');
+    urlInput.type = 'url';
+    urlInput.placeholder = STRINGS.config.supabaseUrlPlaceholder;
+    urlInput.value = cfg.supabaseUrl;
+    urlInput.required = true;
+    const urlStatusEl = el('span', 'field-validation');
+    urlGroup.append(urlInput, urlStatusEl);
+
+    const keyGroup = el('label', 'field-label', STRINGS.config.publishableKeyLabel);
+    const keyInput = el('input', 'field-input');
+    keyInput.type = 'text';
+    keyInput.placeholder = STRINGS.config.publishableKeyPlaceholder;
+    keyInput.value = cfg.publishableKey;
+    keyInput.required = true;
+    keyInput.autocomplete = 'off';
+    keyInput.spellcheck = false;
+    const keyStatusEl = el('span', 'field-validation');
+    keyGroup.append(keyInput, keyStatusEl);
+
+    step1Grid.append(urlGroup, keyGroup);
+
+    const relayDetails = el('details', 'config-details');
+    relayDetails.open = Boolean(
+      cfg.relayUrl && cfg.supabaseUrl && cfg.relayUrl !== deriveDefaultRelayUrl(cfg.supabaseUrl),
+    );
+    relayDetails.append(el('summary', 'field-label', STRINGS.config.relayUrlLabel));
+    const relayInput = el('input', 'field-input');
+    relayInput.type = 'url';
+    relayInput.placeholder = STRINGS.config.relayUrlPlaceholder;
+    relayInput.value = cfg.relayUrl ?? (cfg.supabaseUrl ? deriveDefaultRelayUrl(cfg.supabaseUrl) : '');
+    relayDetails.append(relayInput);
+
+    const step1Footer = el('div', 'step-action-row');
+    const testHealthBtn = el('button', 'btn btn-secondary', STRINGS.wizard.step1TestHealthButton);
+    testHealthBtn.type = 'button';
+    const inlineHealthPill = el('span', 'badge badge-neutral');
+    const currentHealth = this.store.getHealth();
+    if (currentHealth.checked) {
+      if (currentHealth.publicHealthOk) {
+        inlineHealthPill.className = 'badge badge-ok';
+        inlineHealthPill.textContent = STRINGS.health.healthyPublicOnly;
+      } else {
+        inlineHealthPill.className = 'badge badge-bad';
+        inlineHealthPill.textContent = currentHealth.detail
+          ? `${STRINGS.health.errorPrefix} ${currentHealth.detail}`
+          : STRINGS.health.unhealthyAdminFail;
+      }
+    } else {
+      inlineHealthPill.hidden = true;
+    }
+    step1Footer.append(testHealthBtn, inlineHealthPill);
+    step1.append(step1Grid, relayDetails, step1Footer);
+
+    // Step 2: Firebase Config (in.relaysms.v2)
+    const step2 = el('section', 'card wizard-step');
+    const step2Head = el('div', 'section-header-row');
+    const step2Copy = el('div');
+    step2Copy.append(
+      el('h3', 'step-title', STRINGS.wizard.step2Title),
+      el('p', 'card-hint', STRINGS.wizard.step2Hint),
+    );
+    const fbConsoleLink = makeExternalAnchor(
+      'https://console.firebase.google.com',
+      STRINGS.wizard.linkFirebaseConsole,
+      'btn btn-secondary btn-sm',
+    );
+    step2Head.append(step2Copy, fbConsoleLink);
+    step2.append(step2Head);
+
+    const dropzone = el('div', 'dropzone');
+    dropzone.setAttribute('role', 'region');
+    dropzone.setAttribute('aria-label', STRINGS.wizard.dropzoneTitle);
+    const dropFileInput = el('input', 'sr-file-input');
+    dropFileInput.type = 'file';
+    dropFileInput.accept = '.json,application/json';
+    dropFileInput.hidden = true;
+    const dropIcon = makeSvgIcon('upload', 'dropzone-icon');
+    const dropTitle = el('div', 'dropzone-title', STRINGS.wizard.dropzoneTitle);
+    const dropHint = el('p', 'meta-text', STRINGS.wizard.dropzoneHint);
+    const dropBtn = el('button', 'btn btn-secondary btn-sm', STRINGS.wizard.dropzoneButton);
+    dropBtn.type = 'button';
+    dropBtn.addEventListener('click', () => dropFileInput.click());
+    const dropStatusEl = el('p', 'field-validation');
+    dropStatusEl.hidden = true;
+    dropzone.append(dropIcon, dropTitle, dropHint, dropBtn, dropFileInput, dropStatusEl);
+    step2.append(dropzone);
+
+    const makeFbField = (
+      labelText: string,
+      val: string,
+      placeholder = '',
+    ): [HTMLLabelElement, HTMLInputElement] => {
+      const lbl = el('label', 'field-label', labelText);
+      const inp = el('input', 'field-input mono-input');
+      inp.type = 'text';
+      inp.value = val;
+      if (placeholder) inp.placeholder = placeholder;
+      inp.autocomplete = 'off';
+      inp.spellcheck = false;
+      lbl.append(inp);
+      return [lbl, inp];
+    };
+
+    const fbGrid = el('div', 'form-grid-2');
+    const [gProj, iProj] = makeFbField(
+      STRINGS.config.firebaseProjectIdLabel,
+      cfg.firebase?.projectId ?? '',
+    );
+    const [gSend, iSend] = makeFbField(
+      STRINGS.config.firebaseSenderIdLabel,
+      cfg.firebase?.senderId ?? '',
+    );
+    const [gKey, iKey] = makeFbField(
+      STRINGS.config.firebaseApiKeyLabel,
+      cfg.firebase?.apiKey ?? '',
+    );
+    const [gUnifiedApp, iUnifiedApp] = makeFbField(
+      STRINGS.config.firebaseUnifiedAppIdLabel,
+      cfg.firebase?.appId ?? '',
+      '1:...:android:...',
+    );
+    fbGrid.append(gProj, gSend, gKey, gUnifiedApp);
+
+    const legacyFbDetails = el('details', 'config-details');
+    legacyFbDetails.open = Boolean(
+      !cfg.firebase?.appId && (cfg.firebase?.senderAppId || cfg.firebase?.receiverAppId),
+    );
+    legacyFbDetails.append(el('summary', 'field-label', STRINGS.config.firebaseLegacyHeading));
+    const legacyFbGrid = el('div', 'form-grid-2');
+    const [gSApp, iSApp] = makeFbField(
+      STRINGS.config.firebaseSenderAppIdLabel,
+      cfg.firebase?.senderAppId ?? '',
+    );
+    const [gRApp, iRApp] = makeFbField(
+      STRINGS.config.firebaseReceiverAppIdLabel,
+      cfg.firebase?.receiverAppId ?? '',
+    );
+    legacyFbGrid.append(gSApp, gRApp);
+    legacyFbDetails.append(legacyFbGrid);
+
+    const saveWizardCfgBtn = el('button', 'btn btn-primary', STRINGS.wizard.saveAndApplyButton);
+    saveWizardCfgBtn.type = 'button';
+    const step2Actions = el('div', 'step-action-row');
+    step2Actions.append(saveWizardCfgBtn);
+    step2.append(fbGrid, legacyFbDetails, step2Actions);
+
+    // Step 3: 1-Command Deploy & Admin Provisioning
+    const step3 = el('section', 'card wizard-step');
+    step3.append(
+      el('h3', 'step-title', STRINGS.wizard.step3Title),
+      el('p', 'card-hint', STRINGS.wizard.step3Hint),
+    );
+
+    const cliBox = el('div', 'cli-box');
+    cliBox.append(el('span', 'field-label', STRINGS.wizard.cliCommandLabel));
+    const currentOrigin = getBrowserOrigin();
+    const cliCodeEl = el(
+      'code',
+      'mono-block cli-command',
+      buildSetupWizardCommand(cfg.supabaseUrl, currentOrigin),
+    );
+    const copyCliBtn = el('button', 'btn btn-secondary btn-sm', STRINGS.wizard.copyCommandButton);
+    copyCliBtn.type = 'button';
+    copyCliBtn.addEventListener('click', () => {
+      void this.copyToClipboard(cliCodeEl.textContent ?? '', STRINGS.wizard.copiedCommandNotice);
+    });
+    const cliRow = el('div', 'cli-command-row');
+    cliRow.append(cliCodeEl, copyCliBtn);
+    cliBox.append(cliRow);
+
+    const cliBullets = el('ul', 'bullet-list');
+    cliBullets.append(
+      el('li', undefined, STRINGS.wizard.cliBullet1),
+      el('li', undefined, STRINGS.wizard.cliBullet2),
+      el('li', undefined, STRINGS.wizard.cliBullet3),
+    );
+    step3.append(cliBox, cliBullets);
+
+    // Step 4: Live Integration Self-Check
+    const step4 = this.renderDiagnosticsCard(() =>
+      this.collectInputsConfig(
+        urlInput.value,
+        keyInput.value,
+        relayInput.value,
+        {
+          projectId: iProj.value,
+          senderId: iSend.value,
+          apiKey: iKey.value,
+          appId: iUnifiedApp.value,
+          senderAppId: iSApp.value,
+          receiverAppId: iRApp.value,
+        },
+        true,
+      ),
+    );
+
+    // Dynamic Step 1 + Step 3 updates as user types URL/Key (no DOM replacement!)
+    const syncLiveWizardBindings = (): void => {
+      const rawUrl = urlInput.value.trim();
+      const validUrl = validateHttpsProjectUrl(rawUrl);
+      const nextLinks = buildSupabaseDashboardLinks(rawUrl);
+      linkHome.href = nextLinks.home;
+      linkApiKeys.href = nextLinks.apiKeys;
+      linkAuthEmail.href = nextLinks.authProviders;
+      linkAuthMfa.href = nextLinks.authMfa;
+
+      if (nextLinks.ref) {
+        refBadge.className = 'badge badge-ok';
+        refBadge.textContent = `${STRINGS.wizard.step1RefDetectedPrefix} ${nextLinks.ref}`;
+      } else {
+        refBadge.className = 'badge badge-neutral';
+        refBadge.textContent = STRINGS.wizard.step1RefPending;
+      }
+
+      if (!rawUrl) {
+        urlStatusEl.className = 'field-validation';
+        urlStatusEl.textContent = '';
+      } else if (validUrl) {
+        urlStatusEl.className = 'field-validation field-validation-ok';
+        urlStatusEl.textContent = STRINGS.wizard.step1UrlValid;
+      } else {
+        urlStatusEl.className = 'field-validation field-validation-bad';
+        urlStatusEl.textContent = STRINGS.wizard.step1UrlInvalid;
+      }
+
+      const rawKey = keyInput.value.trim();
+      if (!rawKey) {
+        keyStatusEl.className = 'field-validation field-validation-bad';
+        keyStatusEl.textContent = STRINGS.wizard.step1KeyEmpty;
+      } else if (containsForbiddenSecretPattern(rawKey)) {
+        keyStatusEl.className = 'field-validation field-validation-bad';
+        keyStatusEl.textContent = STRINGS.config.secretKeyRejectedError;
+      } else {
+        keyStatusEl.className = 'field-validation field-validation-ok';
+        keyStatusEl.textContent = STRINGS.wizard.step1KeyValid;
+      }
+
+      cliCodeEl.textContent = buildSetupWizardCommand(rawUrl, currentOrigin);
+    };
+    syncLiveWizardBindings();
+    urlInput.addEventListener('input', syncLiveWizardBindings);
+    keyInput.addEventListener('input', syncLiveWizardBindings);
+
+    // Step 1 Health test handler
+    testHealthBtn.addEventListener('click', () => {
+      const validOrigin = validateHttpsProjectUrl(urlInput.value);
+      if (!validOrigin) {
+        this.setStatus(STRINGS.config.urlRequiredError, 'error');
+        return;
+      }
+      const relayUrl = relayInput.value.trim()
+        ? normalizeRelayMountUrl(relayInput.value)
+        : deriveDefaultRelayUrl(validOrigin);
+      if (!relayUrl) {
+        this.setStatus(STRINGS.config.urlRequiredError, 'error');
+        return;
+      }
+      testHealthBtn.disabled = true;
+      void new RelayAdminApi(() => ({
+        supabaseUrl: validOrigin,
+        publishableKey: keyInput.value.trim(),
+        relayUrl,
+      }))
+        .probeHealth(null)
+        .then((health) => {
+          this.store.setHealth(health);
+          this.renderHealth(health);
+          inlineHealthPill.hidden = false;
+          if (health.publicHealthOk) {
+            inlineHealthPill.className = 'badge badge-ok';
+            inlineHealthPill.textContent = STRINGS.health.healthyPublicOnly;
+          } else {
+            inlineHealthPill.className = 'badge badge-bad';
+            inlineHealthPill.textContent = health.detail
+              ? `${STRINGS.health.errorPrefix} ${health.detail}`
+              : STRINGS.health.unhealthyAdminFail;
+          }
+        })
+        .finally(() => {
+          testHealthBtn.disabled = false;
+        });
+    });
+
+    // Step 2 Google Services file parsing (picker & drag-and-drop)
+    const handleGoogleServicesText = (txt: string): void => {
+      try {
+        const parsedFb = parseGoogleServicesJson(txt, {
+          projectId: iProj.value.trim(),
+          senderId: iSend.value.trim(),
+          apiKey: iKey.value.trim(),
+          appId: iUnifiedApp.value.trim(),
+          senderAppId: iSApp.value.trim(),
+          receiverAppId: iRApp.value.trim(),
+        });
+        iProj.value = parsedFb.projectId;
+        iSend.value = parsedFb.senderId;
+        iKey.value = parsedFb.apiKey;
+        if (parsedFb.appId) iUnifiedApp.value = parsedFb.appId;
+        if (parsedFb.senderAppId) iSApp.value = parsedFb.senderAppId;
+        if (parsedFb.receiverAppId) iRApp.value = parsedFb.receiverAppId;
+        if (!parsedFb.appId && (parsedFb.senderAppId || parsedFb.receiverAppId)) {
+          legacyFbDetails.open = true;
+        }
+        dropStatusEl.hidden = false;
+        dropStatusEl.className = 'field-validation field-validation-ok';
+        dropStatusEl.textContent = STRINGS.config.firebaseImportLoaded;
+        this.setStatus(STRINGS.config.firebaseImportLoaded, 'ok');
+      } catch {
+        dropStatusEl.hidden = false;
+        dropStatusEl.className = 'field-validation field-validation-bad';
+        dropStatusEl.textContent = STRINGS.config.firebaseImportFailed;
+        this.setStatus(STRINGS.config.firebaseImportFailed, 'error');
+      }
+    };
+
+    dropFileInput.addEventListener('change', () => {
+      const picked = dropFileInput.files?.[0];
+      if (!picked) return;
+      void picked.text().then(handleGoogleServicesText).catch(() => {
+        this.setStatus(STRINGS.config.firebaseImportFailed, 'error');
+      });
+    });
+
+    dropzone.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dropzone-active');
+      dropTitle.textContent = STRINGS.wizard.dropzoneActiveHint;
+    });
+    dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dropzone-active');
+    });
+    dropzone.addEventListener('dragleave', () => {
+      dropzone.classList.remove('dropzone-active');
+      dropTitle.textContent = STRINGS.wizard.dropzoneTitle;
+    });
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dropzone-active');
+      dropTitle.textContent = STRINGS.wizard.dropzoneTitle;
+      const dropped = e.dataTransfer?.files?.[0];
+      if (!dropped) return;
+      void dropped.text().then(handleGoogleServicesText).catch(() => {
+        this.setStatus(STRINGS.config.firebaseImportFailed, 'error');
+      });
+    });
+
+    // Save config locally
+    saveWizardCfgBtn.addEventListener('click', () => {
+      const nextCfg = this.collectInputsConfig(urlInput.value, keyInput.value, relayInput.value, {
+        projectId: iProj.value,
+        senderId: iSend.value,
+        apiKey: iKey.value,
+        appId: iUnifiedApp.value,
+        senderAppId: iSApp.value,
+        receiverAppId: iRApp.value,
+      });
+      if (!nextCfg) return;
+      savePublicConfig(nextCfg);
+      this.store.setConfig(nextCfg, true);
+      this.setStatus(STRINGS.app.savedConfigStored, 'ok');
+      void this.refreshHealth(null);
+      this.render();
+    });
+
+    wrap.append(topBar, step1, step2, step3, step4);
+    return wrap;
+  }
+
+  private renderDiagnosticsCard(getDraftConfig?: () => RuntimeConfig | null): HTMLElement {
+    const card = el('section', 'card wizard-step');
+    const head = el('div', 'section-header-row');
+    const headCopy = el('div');
+    headCopy.append(
+      el('h3', 'step-title', STRINGS.wizard.step4Title),
+      el('p', 'card-hint', STRINGS.wizard.step4Hint),
+    );
+    const controls = el('div', 'button-row');
+    const runBtn = el(
+      'button',
+      'btn btn-primary',
+      this.diagnosticsRunning ? STRINGS.wizard.runningCheckButton : STRINGS.wizard.runCheckButton,
+    );
+    runBtn.type = 'button';
+    runBtn.disabled = this.diagnosticsRunning;
+    runBtn.addEventListener('click', () => {
+      const draft = getDraftConfig ? getDraftConfig() : null;
+      const effective = draft ?? this.store.getConfig();
+      if (draft) {
+        savePublicConfig(draft);
+        this.store.setConfig(draft, true);
+      }
+      void this.runIntegrationCheck(effective);
+    });
+    controls.append(runBtn);
+
+    if (this.store.getStage() === 'signed_out') {
+      const signInShortcut = el('button', 'btn btn-secondary', STRINGS.wizard.goToSignInButton);
+      signInShortcut.type = 'button';
+      signInShortcut.addEventListener('click', () => {
+        if (getDraftConfig) {
+          const draft = getDraftConfig();
+          if (draft) {
+            savePublicConfig(draft);
+            this.store.setConfig(draft, true);
+          }
+        }
+        this.wizardOpen = false;
+        this.render();
+      });
+      controls.append(signInShortcut);
+    }
+
+    head.append(headCopy, controls);
+    card.append(head);
+
+    const report: IntegrationDiagnosticReport | null = this.store.getDiagnostics();
+    if (!report) {
+      card.append(el('p', 'empty-state', STRINGS.wizard.checkIdleHint));
+      return card;
+    }
+
+    card.append(
+      el(
+        'p',
+        'meta-text tabular-num',
+        `${STRINGS.wizard.lastCheckedPrefix} ${formatTimestamp(report.checkedAtMs)}`,
+      ),
+    );
+
+    const list = el('ul', 'diag-list');
+    const statusIconMap: Record<DiagnosticStatus, [IconKind, BadgeTone]> = {
+      pass: ['check', 'ok'],
+      warn: ['warn', 'warn'],
+      fail: ['fail', 'bad'],
+      pending: ['clock', 'neutral'],
+    };
+
+    for (const item of report.checks) {
+      const row = el('li', `diag-item diag-${item.status}`);
+      const [iconKind, badgeTone] = statusIconMap[item.status];
+      const topLine = el('div', 'diag-item-head');
+      const labelWrap = el('div', 'diag-label-wrap');
+      labelWrap.append(
+        makeSvgIcon(iconKind, `diag-icon diag-icon-${item.status}`),
+        el('span', 'diag-label', item.label),
+      );
+      topLine.append(labelWrap, makeBadge(STRINGS.wizard.statusLabels[item.status], badgeTone));
+
+      const summary = el('p', 'diag-summary', item.summary);
+      row.append(topLine, summary);
+      if (item.detail) {
+        row.append(el('p', 'mono-sub', item.detail));
+      }
+      list.append(row);
+    }
+    card.append(list);
+    return card;
   }
 
   private renderSignInView(): HTMLElement {
@@ -273,8 +969,6 @@ export class AdminPanelController {
     );
 
     const cfg = this.store.getConfig();
-    const showInputs = !this.store.isPreconfigured() || !this.store.hasConfig() || this.configOverrideOpen;
-
     const configInfo = el('div', 'config-bar');
     configInfo.append(
       el(
@@ -285,157 +979,33 @@ export class AdminPanelController {
           : STRINGS.app.configBannerManual,
       ),
     );
+    const barBtns = el('div', 'button-row');
+    const openWizardBtn = el('button', 'btn btn-link', STRINGS.app.toggleConfigOverride);
+    openWizardBtn.type = 'button';
+    openWizardBtn.addEventListener('click', () => {
+      this.wizardOpen = true;
+      this.render();
+    });
+    barBtns.append(openWizardBtn);
+
     if (this.store.hasConfig()) {
-      const toggleBtn = el(
-        'button',
-        'btn btn-link',
-        this.configOverrideOpen ? STRINGS.app.hideConfigOverride : STRINGS.app.toggleConfigOverride,
-      );
-      toggleBtn.type = 'button';
-      toggleBtn.addEventListener('click', () => {
-        this.configOverrideOpen = !this.configOverrideOpen;
-        this.render();
-      });
       const forgetBtn = el('button', 'btn btn-link', STRINGS.app.forgetSavedConfig);
       forgetBtn.type = 'button';
       forgetBtn.addEventListener('click', () => {
         clearSavedPublicConfig();
         this.store.setConfig({ supabaseUrl: '', publishableKey: '' }, false);
-        this.configOverrideOpen = true;
+        this.store.setDiagnostics(null);
+        this.wizardOpen = true;
         this.setStatus(STRINGS.app.savedConfigCleared, 'info');
         this.render();
       });
-      configInfo.append(toggleBtn, forgetBtn);
+      barBtns.append(forgetBtn);
     }
+    configInfo.append(barBtns);
     card.append(configInfo);
 
     const form = el('form', 'stack-form');
     form.noValidate = true;
-
-    let urlInput: HTMLInputElement | null = null;
-    let keyInput: HTMLInputElement | null = null;
-    let relayInput: HTMLInputElement | null = null;
-    let fbProjInput: HTMLInputElement | null = null;
-    let fbSenderInput: HTMLInputElement | null = null;
-    let fbApiKeyInput: HTMLInputElement | null = null;
-    let fbSenderAppInput: HTMLInputElement | null = null;
-    let fbReceiverAppInput: HTMLInputElement | null = null;
-
-    if (showInputs) {
-      const urlGroup = el('label', 'field-label', STRINGS.config.supabaseUrlLabel);
-      urlInput = el('input', 'field-input');
-      urlInput.type = 'url';
-      urlInput.placeholder = STRINGS.config.supabaseUrlPlaceholder;
-      urlInput.value = cfg.supabaseUrl;
-      urlInput.required = true;
-      urlGroup.append(urlInput);
-
-      const keyGroup = el('label', 'field-label', STRINGS.config.publishableKeyLabel);
-      keyInput = el('input', 'field-input');
-      keyInput.type = 'text';
-      keyInput.placeholder = STRINGS.config.publishableKeyPlaceholder;
-      keyInput.value = cfg.publishableKey;
-      keyInput.required = true;
-      keyInput.autocomplete = 'off';
-      keyInput.spellcheck = false;
-      keyGroup.append(keyInput);
-
-      const relayGroup = el('label', 'field-label', STRINGS.config.relayUrlLabel);
-      relayInput = el('input', 'field-input');
-      relayInput.type = 'url';
-      relayInput.placeholder = STRINGS.config.relayUrlPlaceholder;
-      relayInput.value = cfg.relayUrl ?? (cfg.supabaseUrl ? deriveDefaultRelayUrl(cfg.supabaseUrl) : '');
-      relayGroup.append(relayInput);
-
-      const fbBox = el('details', 'config-details');
-      fbBox.open = !cfg.firebase?.projectId || !cfg.firebase?.apiKey;
-      const fbSummary = el('summary', 'field-label', STRINGS.config.firebaseHeading);
-      fbBox.append(fbSummary);
-
-      const fileRow = el('div', 'button-row');
-      const fileInput = el('input', 'sr-file-input');
-      fileInput.type = 'file';
-      fileInput.accept = '.json,application/json';
-      fileInput.hidden = true;
-      const importBtn = el('button', 'btn btn-secondary', STRINGS.config.firebaseImportButton);
-      importBtn.type = 'button';
-      importBtn.addEventListener('click', () => fileInput.click());
-      fileRow.append(importBtn, fileInput);
-      fbBox.append(fileRow);
-
-      const makeField = (labelText: string, val: string): [HTMLLabelElement, HTMLInputElement] => {
-        const lbl = el('label', 'field-label', labelText);
-        const inp = el('input', 'field-input');
-        inp.type = 'text';
-        inp.value = val;
-        inp.autocomplete = 'off';
-        inp.spellcheck = false;
-        lbl.append(inp);
-        return [lbl, inp];
-      };
-      const [gProj, iProj] = makeField(STRINGS.config.firebaseProjectIdLabel, cfg.firebase?.projectId ?? '');
-      const [gSend, iSend] = makeField(STRINGS.config.firebaseSenderIdLabel, cfg.firebase?.senderId ?? '');
-      const [gKey, iKey] = makeField(STRINGS.config.firebaseApiKeyLabel, cfg.firebase?.apiKey ?? '');
-      const [gSApp, iSApp] = makeField(STRINGS.config.firebaseSenderAppIdLabel, cfg.firebase?.senderAppId ?? '');
-      const [gRApp, iRApp] = makeField(STRINGS.config.firebaseReceiverAppIdLabel, cfg.firebase?.receiverAppId ?? '');
-      fbProjInput = iProj;
-      fbSenderInput = iSend;
-      fbApiKeyInput = iKey;
-      fbSenderAppInput = iSApp;
-      fbReceiverAppInput = iRApp;
-      fbBox.append(gProj, gSend, gKey, gSApp, gRApp);
-
-      fileInput.addEventListener('change', () => {
-        const picked = fileInput.files?.[0];
-        if (!picked) return;
-        void picked
-          .text()
-          .then((txt) => {
-            const parsedFb = parseGoogleServicesJson(txt, {
-              projectId: iProj.value.trim(),
-              senderId: iSend.value.trim(),
-              apiKey: iKey.value.trim(),
-              senderAppId: iSApp.value.trim(),
-              receiverAppId: iRApp.value.trim(),
-            });
-            iProj.value = parsedFb.projectId;
-            iSend.value = parsedFb.senderId;
-            iKey.value = parsedFb.apiKey;
-            iSApp.value = parsedFb.senderAppId;
-            iRApp.value = parsedFb.receiverAppId;
-            this.setStatus(STRINGS.config.firebaseImportLoaded, 'ok');
-          })
-          .catch(() => {
-            this.setStatus(STRINGS.config.firebaseImportFailed, 'error');
-          });
-      });
-
-      const saveLocalBtn = el('button', 'btn btn-secondary', STRINGS.config.savePublicConfigButton);
-      saveLocalBtn.type = 'button';
-      saveLocalBtn.addEventListener('click', () => {
-        const nextCfg = this.collectInputsConfig(
-          urlInput?.value ?? '',
-          keyInput?.value ?? '',
-          relayInput?.value ?? '',
-          {
-            projectId: fbProjInput?.value ?? '',
-            senderId: fbSenderInput?.value ?? '',
-            apiKey: fbApiKeyInput?.value ?? '',
-            senderAppId: fbSenderAppInput?.value ?? '',
-            receiverAppId: fbReceiverAppInput?.value ?? '',
-          },
-        );
-        if (!nextCfg) return;
-        savePublicConfig(nextCfg);
-        this.store.setConfig(nextCfg, true);
-        this.configOverrideOpen = false;
-        this.setStatus(STRINGS.app.savedConfigStored, 'ok');
-        this.render();
-        void this.refreshHealth(null);
-      });
-
-      form.append(urlGroup, keyGroup, relayGroup, fbBox, saveLocalBtn);
-    }
 
     const emailGroup = el('label', 'field-label', STRINGS.auth.emailLabel);
     const emailInput = el('input', 'field-input');
@@ -455,28 +1025,20 @@ export class AdminPanelController {
 
     const submitBtn = el('button', 'btn btn-primary', STRINGS.auth.signInButton);
     submitBtn.type = 'submit';
+    if (!this.store.hasConfig()) {
+      submitBtn.disabled = true;
+    }
 
     form.append(emailGroup, passGroup, submitBtn);
 
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       void this.runAction(async () => {
-        if (urlInput && keyInput) {
-          const collected = this.collectInputsConfig(
-            urlInput.value,
-            keyInput.value,
-            relayInput?.value ?? '',
-            {
-              projectId: fbProjInput?.value ?? '',
-              senderId: fbSenderInput?.value ?? '',
-              apiKey: fbApiKeyInput?.value ?? '',
-              senderAppId: fbSenderAppInput?.value ?? '',
-              receiverAppId: fbReceiverAppInput?.value ?? '',
-            },
-          );
-          if (!collected) return;
-          savePublicConfig(collected);
-          this.store.setConfig(collected, true);
+        if (!this.store.hasConfig()) {
+          this.wizardOpen = true;
+          this.setStatus(STRINGS.config.urlRequiredError, 'error');
+          this.render();
+          return;
         }
 
         const email = emailInput.value.trim();
@@ -493,6 +1055,7 @@ export class AdminPanelController {
           const { accessToken, claims } = await this.api.signInWithPassword(email, password);
           if (claims.aal === 'aal2') {
             this.store.completeAuthentication(accessToken, claims);
+            this.wizardOpen = false;
             await this.refreshDashboard();
             return;
           }
@@ -585,6 +1148,7 @@ export class AdminPanelController {
         try {
           const upgraded = await this.api.challengeAndVerifyTotp(aal1, factor.id, code);
           this.store.completeAuthentication(upgraded.accessToken, upgraded.claims);
+          this.wizardOpen = false;
           this.clearStatus();
           await this.refreshDashboard();
         } finally {
@@ -715,6 +1279,7 @@ export class AdminPanelController {
             code,
           );
           this.store.completeAuthentication(upgraded.accessToken, upgraded.claims);
+          this.wizardOpen = false;
           this.clearStatus();
           await this.refreshDashboard();
         } finally {
@@ -731,13 +1296,43 @@ export class AdminPanelController {
     const wrap = el('div', 'dashboard');
 
     const toolbar = el('div', 'toolbar');
+    const metaGroup = el('div', 'toolbar-meta');
     const lastSynced = this.store.getLastSyncedMs();
     const syncedText =
       lastSynced === null
         ? STRINGS.app.notSyncedYet
         : `${STRINGS.app.lastSyncedLabel}: ${formatTimestamp(lastSynced)}`;
-    toolbar.append(el('span', 'meta-text', syncedText));
+    metaGroup.append(el('span', 'meta-text tabular-num', syncedText));
+
+    const fcmState = this.store.getFcmConfigured();
+    if (fcmState === true) {
+      metaGroup.append(makeBadge(STRINGS.app.fcmStatusConfigured, 'ok'));
+    } else if (fcmState === false) {
+      metaGroup.append(makeBadge(STRINGS.app.fcmStatusMissing, 'warn'));
+    }
+
+    const diagBtn = el('button', 'btn btn-secondary btn-sm', STRINGS.controlPlane.runDiagnosticsButton);
+    diagBtn.type = 'button';
+    diagBtn.addEventListener('click', () => {
+      this.wizardOpen = true;
+      this.render();
+      void this.runIntegrationCheck();
+    });
+
+    toolbar.append(metaGroup, diagBtn);
     wrap.append(toolbar);
+
+    const pairingBanner = el('div', 'pairing-banner');
+    const pairingLead = el('div', 'pairing-banner-lead');
+    pairingLead.append(
+      makeSvgIcon('link', 'pairing-icon'),
+      el('strong', 'pairing-headline', STRINGS.controlPlane.permanentPairingHeadline),
+    );
+    pairingBanner.append(
+      pairingLead,
+      el('p', 'pairing-detail', STRINGS.controlPlane.permanentPairingDetail),
+    );
+    wrap.append(pairingBanner);
 
     wrap.append(
       this.renderInvitesCard(),
@@ -755,8 +1350,10 @@ export class AdminPanelController {
       el('p', 'card-hint', STRINGS.invites.sectionHint),
     );
 
-    const form = el('form', 'inline-form');
+    const form = el('form', 'stack-form');
     form.noValidate = true;
+
+    const topRow = el('div', 'inline-form');
 
     const roleGroup = el('label', 'field-label', STRINGS.invites.roleLabel);
     const roleSelect = el('select', 'field-input');
@@ -776,18 +1373,51 @@ export class AdminPanelController {
     labelGroup.append(labelInput);
 
     const ttlGroup = el('label', 'field-label', STRINGS.invites.ttlLabel);
-    const ttlInput = el('input', 'field-input');
+    const ttlInput = el('input', 'field-input tabular-num');
     ttlInput.type = 'number';
-    ttlInput.min = '1';
-    ttlInput.max = '1440';
-    ttlInput.value = '1440';
+    ttlInput.min = '0';
+    ttlInput.max = '525600';
+    ttlInput.value = String(DEFAULT_INVITE_TTL_MINUTES);
     ttlInput.required = true;
     ttlGroup.append(ttlInput);
+
+    topRow.append(roleGroup, labelGroup, ttlGroup);
+
+    const presetRow = el('div', 'preset-row');
+    const presetGroup = el('div', 'preset-group');
+    presetGroup.append(el('span', 'field-label preset-heading', STRINGS.invites.ttlPresetsLabel));
+    const presetButtonsWrap = el('div', 'preset-buttons');
+    const presetButtons = new Map<number, HTMLButtonElement>();
+
+    const syncPresetHighlight = (valStr: string): void => {
+      const trimmed = valStr.trim();
+      const parsedNum = trimmed === '' ? Number.NaN : Number(trimmed);
+      for (const [minutes, btn] of presetButtons.entries()) {
+        const active = Number.isInteger(parsedNum) && parsedNum === minutes;
+        btn.className = active ? 'btn btn-preset btn-preset-active' : 'btn btn-preset';
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+    };
+
+    for (const preset of INVITE_TTL_PRESETS) {
+      const pBtn = el('button', 'btn btn-preset', preset.label);
+      pBtn.type = 'button';
+      pBtn.addEventListener('click', () => {
+        ttlInput.value = String(preset.minutes);
+        syncPresetHighlight(ttlInput.value);
+      });
+      presetButtons.set(preset.minutes, pBtn);
+      presetButtonsWrap.append(pBtn);
+    }
+    syncPresetHighlight(ttlInput.value);
+    ttlInput.addEventListener('input', () => syncPresetHighlight(ttlInput.value));
+    presetGroup.append(presetButtonsWrap);
 
     const submitBtn = el('button', 'btn btn-primary', STRINGS.invites.createButton);
     submitBtn.type = 'submit';
 
-    form.append(roleGroup, labelGroup, ttlGroup, submitBtn);
+    presetRow.append(presetGroup, submitBtn);
+    form.append(topRow, presetRow);
 
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -833,7 +1463,7 @@ export class AdminPanelController {
         el(
           'p',
           'meta-text',
-          `${issued.role} · ${issued.label} · ${issued.ttlMinutes} ${STRINGS.invites.ttlUnit}`,
+          `${issued.role} · ${issued.label} · ${formatInviteTtl(issued.ttlMinutes)}`,
         ),
         el('code', 'mono-block', issued.invite),
       );
@@ -854,12 +1484,12 @@ export class AdminPanelController {
           svg.setAttribute('role', 'img');
           svg.setAttribute('aria-label', STRINGS.invites.setupQrTitle);
           const bg = document.createElementNS(SVG_NS, 'rect');
+          bg.setAttribute('class', 'qr-bg');
           bg.setAttribute('width', String(viewBoxSize));
           bg.setAttribute('height', String(viewBoxSize));
-          bg.setAttribute('fill', '#ffffff');
           const pathEl = document.createElementNS(SVG_NS, 'path');
+          pathEl.setAttribute('class', 'qr-fg');
           pathEl.setAttribute('d', pathData);
-          pathEl.setAttribute('fill', '#000000');
           svg.append(bg, pathEl);
           setupCard.append(svg);
         } catch {
@@ -868,7 +1498,20 @@ export class AdminPanelController {
         setupCard.append(el('code', 'mono-block setup-link-block', bundle.uri));
         box.append(setupCard);
       } else {
-        box.append(el('p', 'meta-text', STRINGS.invites.setupQrMissingFirebase));
+        const missingRow = el('div', 'button-row');
+        missingRow.append(el('p', 'meta-text', STRINGS.invites.setupQrMissingFirebase));
+        const openWizBtn = el(
+          'button',
+          'btn btn-secondary btn-sm',
+          STRINGS.invites.openWizardFirebaseButton,
+        );
+        openWizBtn.type = 'button';
+        openWizBtn.addEventListener('click', () => {
+          this.wizardOpen = true;
+          this.render();
+        });
+        missingRow.append(openWizBtn);
+        box.append(missingRow);
       }
 
       const btns = el('div', 'button-row');
@@ -907,33 +1550,48 @@ export class AdminPanelController {
     publishableRaw: string,
     relayRaw: string,
     fbRaw: FirebasePublicConfig,
+    quiet = false,
   ): RuntimeConfig | null {
     const validOrigin = validateHttpsProjectUrl(supabaseRaw);
     const pubKey = publishableRaw.trim();
     if (!validOrigin) {
-      this.setStatus(STRINGS.config.urlRequiredError, 'error');
+      if (!quiet) this.setStatus(STRINGS.config.urlRequiredError, 'error');
       return null;
     }
     if (!pubKey) {
-      this.setStatus(STRINGS.config.keyRequiredError, 'error');
+      if (!quiet) this.setStatus(STRINGS.config.keyRequiredError, 'error');
+      return null;
+    }
+    if (containsForbiddenSecretPattern(pubKey)) {
+      if (!quiet) this.setStatus(STRINGS.config.secretKeyRejectedError, 'error');
       return null;
     }
     const relayUrl = relayRaw.trim()
       ? normalizeRelayMountUrl(relayRaw)
       : deriveDefaultRelayUrl(validOrigin);
     if (!relayUrl) {
-      this.setStatus(STRINGS.config.urlRequiredError, 'error');
+      if (!quiet) this.setStatus(STRINGS.config.urlRequiredError, 'error');
       return null;
     }
+    const appId = (fbRaw.appId ?? '').trim();
     const fb: FirebasePublicConfig = {
       projectId: fbRaw.projectId.trim(),
       senderId: fbRaw.senderId.trim(),
       apiKey: fbRaw.apiKey.trim(),
       senderAppId: fbRaw.senderAppId.trim(),
       receiverAppId: fbRaw.receiverAppId.trim(),
+      ...(appId ? { appId } : {}),
     };
+    if (
+      [fb.projectId, fb.senderId, fb.apiKey, appId, fb.senderAppId, fb.receiverAppId].some(
+        containsForbiddenSecretPattern,
+      )
+    ) {
+      if (!quiet) this.setStatus(STRINGS.config.secretKeyRejectedError, 'error');
+      return null;
+    }
     const out: RuntimeConfig = { supabaseUrl: validOrigin, publishableKey: pubKey, relayUrl };
-    if (fb.projectId || fb.senderId || fb.apiKey || fb.senderAppId || fb.receiverAppId) {
+    if (fb.projectId || fb.senderId || fb.apiKey || appId || fb.senderAppId || fb.receiverAppId) {
       out.firebase = fb;
     }
     return out;
@@ -949,6 +1607,16 @@ export class AdminPanelController {
       card.append(el('p', 'empty-state', STRINGS.devices.empty));
       return card;
     }
+
+    const lifecycleBadgeInfo = (kind: DeviceLifecycleKind): [string, BadgeTone] => {
+      switch (kind) {
+        case 'route_active': return [STRINGS.devices.lifecycleRouteActive, 'ok'];
+        case 'paired': return [STRINGS.devices.lifecyclePaired, 'warn'];
+        case 'push_ready': return [STRINGS.devices.lifecyclePushReady, 'ok'];
+        case 'enrolled': return [STRINGS.devices.lifecycleEnrolled, 'neutral'];
+        case 'revoked': return [STRINGS.devices.lifecycleRevoked, 'bad'];
+      }
+    };
 
     const tableWrap = el('div', 'table-wrap');
     const table = el('table', 'responsive-table');
@@ -970,7 +1638,7 @@ export class AdminPanelController {
     for (const dev of installations) {
       const tr = el('tr');
 
-      const tdLabel = el('td', undefined, dev.label);
+      const tdLabel = el('td', 'peer-name', dev.label);
       tdLabel.dataset.label = STRINGS.devices.colLabel;
 
       const tdId = el('td', 'mono-cell');
@@ -984,18 +1652,26 @@ export class AdminPanelController {
 
       const tdStatus = el('td');
       tdStatus.dataset.label = STRINGS.devices.colStatus;
-      tdStatus.append(
-        makeBadge(
-          dev.revoked ? STRINGS.devices.statusRevoked : STRINGS.devices.statusActive,
-          dev.revoked ? 'bad' : 'ok',
-        ),
-      );
+      const statusBadges = el('div', 'badge-row');
+      const lifecycle = classifyDeviceLifecycle(dev, routes);
+      const [lifeText, lifeTone] = lifecycleBadgeInfo(lifecycle);
+      statusBadges.append(makeBadge(lifeText, lifeTone));
+      if (!dev.revoked && typeof dev.has_push_token === 'boolean') {
+        statusBadges.append(
+          makeBadge(
+            dev.has_push_token ? STRINGS.devices.pushBadgeReady : STRINGS.devices.pushBadgeMissing,
+            dev.has_push_token ? 'ok' : 'warn',
+          ),
+        );
+      }
+      tdStatus.append(statusBadges);
 
-      const tdLastSeen = el('td', undefined, formatTimestamp(dev.last_seen_ms));
+      const tdLastSeen = el('td', 'tabular-num', formatTimestamp(dev.last_seen_ms));
       tdLastSeen.dataset.label = STRINGS.devices.colLastSeen;
 
-      const tdActions = el('td', 'actions-cell');
+      const tdActions = el('td');
       tdActions.dataset.label = STRINGS.devices.colActions;
+      const actionsWrap = el('div', 'actions-cell');
 
       if (!dev.revoked) {
         if (dev.role === 'receiver') {
@@ -1023,7 +1699,7 @@ export class AdminPanelController {
                 await this.refreshDashboard();
               });
             });
-            tdActions.append(closeAllBtn);
+            actionsWrap.append(closeAllBtn);
           }
         }
 
@@ -1042,9 +1718,10 @@ export class AdminPanelController {
             await this.refreshDashboard();
           });
         });
-        tdActions.append(revokeBtn);
+        actionsWrap.append(revokeBtn);
       }
 
+      tdActions.append(actionsWrap);
       tr.append(tdLabel, tdId, tdRole, tdStatus, tdLastSeen, tdActions);
       tbody.append(tr);
     }
@@ -1069,7 +1746,7 @@ export class AdminPanelController {
       this.store.getInstallations().map((d) => [d.id, d]),
     );
 
-    const statusBadgeInfo = (kind: RouteStatusKind): [string, 'neutral' | 'ok' | 'warn' | 'bad'] => {
+    const statusBadgeInfo = (kind: RouteStatusKind): [string, BadgeTone] => {
       switch (kind) {
         case 'active': return [STRINGS.routes.statusActive, 'ok'];
         case 'ready': return [STRINGS.routes.statusReady, 'warn'];
@@ -1121,8 +1798,9 @@ export class AdminPanelController {
       const [badgeText, badgeTone] = statusBadgeInfo(cls.status);
       tdStatus.append(makeBadge(badgeText, badgeTone));
 
-      const tdTranscript = el('td', 'transcript-cell');
+      const tdTranscript = el('td');
       tdTranscript.dataset.label = STRINGS.routes.colTranscript;
+      const transcriptWrap = el('div', 'transcript-cell');
       const confirmBadges = el('div', 'badge-row');
       confirmBadges.append(
         makeBadge(
@@ -1138,33 +1816,35 @@ export class AdminPanelController {
           route.receiver_confirmation ? 'ok' : 'neutral',
         ),
       );
-      tdTranscript.append(confirmBadges);
+      transcriptWrap.append(confirmBadges);
 
       const senderFp = route.sender_confirmation?.self_fp ?? route.receiver_confirmation?.peer_fp;
       const receiverFp = route.receiver_confirmation?.self_fp ?? route.sender_confirmation?.peer_fp;
       const nonceHash = route.sender_confirmation?.nonce_hash ?? route.receiver_confirmation?.nonce_hash;
 
       if (senderFp) {
-        tdTranscript.append(
+        transcriptWrap.append(
           el('div', 'fp-line', `${STRINGS.routes.senderFpLabel} ${formatHexGroups(senderFp)}`),
         );
       }
       if (receiverFp) {
-        tdTranscript.append(
+        transcriptWrap.append(
           el('div', 'fp-line', `${STRINGS.routes.receiverFpLabel} ${formatHexGroups(receiverFp)}`),
         );
       }
       if (nonceHash) {
-        tdTranscript.append(
+        transcriptWrap.append(
           el('div', 'fp-line', `${STRINGS.routes.nonceHashLabel} ${shortHex(nonceHash)}`),
         );
       }
       if (cls.status === 'mismatch') {
-        tdTranscript.append(el('div', 'warn-text', STRINGS.routes.mismatchWarning));
+        transcriptWrap.append(el('div', 'warn-text', STRINGS.routes.mismatchWarning));
       }
+      tdTranscript.append(transcriptWrap);
 
-      const tdActions = el('td', 'actions-cell');
+      const tdActions = el('td');
       tdActions.dataset.label = STRINGS.routes.colActions;
+      const routeActionsWrap = el('div', 'actions-cell');
 
       if (cls.canApprove && route.sender_confirmation && route.receiver_confirmation) {
         const sc = route.sender_confirmation;
@@ -1190,7 +1870,7 @@ export class AdminPanelController {
             await this.refreshDashboard();
           });
         });
-        tdActions.append(approveBtn);
+        routeActionsWrap.append(approveBtn);
       }
 
       if (cls.canCloseWindow) {
@@ -1206,7 +1886,7 @@ export class AdminPanelController {
             await this.refreshDashboard();
           });
         });
-        tdActions.append(closeBtn);
+        routeActionsWrap.append(closeBtn);
       }
 
       if (cls.canUnpair) {
@@ -1222,9 +1902,10 @@ export class AdminPanelController {
             await this.refreshDashboard();
           });
         });
-        tdActions.append(unpairBtn);
+        routeActionsWrap.append(unpairBtn);
       }
 
+      tdActions.append(routeActionsWrap);
       tr.append(tdSender, tdReceiver, tdStatus, tdTranscript, tdActions);
       tbody.append(tr);
     }
@@ -1261,7 +1942,7 @@ export class AdminPanelController {
     const tbody = el('tbody');
     for (const entry of entries) {
       const tr = el('tr');
-      const tdTime = el('td', undefined, formatTimestamp(entry.at_ms));
+      const tdTime = el('td', 'tabular-num', formatTimestamp(entry.at_ms));
       tdTime.dataset.label = STRINGS.audit.colTime;
       tdTime.title = new Date(entry.at_ms).toISOString();
 

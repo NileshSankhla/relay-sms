@@ -80,7 +80,7 @@ test('source and built dist contain zero unisolated Web Storage, cookies, unsafe
       assert(!/\blocalStorage\b/.test(content), `localStorage must only live in instance_store.ts, found in ${file}`);
     }
 
-    // Ensure no external http:// or https:// URLs except allowed CSP / XML namespace / placeholder
+    // Ensure no external http:// or https:// URLs except allowed CSP / XML namespace / placeholder / official setup console links
     const urls = content.match(/https?:\/\/[^\s"'`)>;]+/g) ?? [];
     for (const u of urls) {
       const allowed =
@@ -88,7 +88,12 @@ test('source and built dist contain zero unisolated Web Storage, cookies, unsafe
         u === 'https://your-project-ref.supabase.co' ||
         u === 'https://your-project-ref.supabase.co/functions/v1/relay/' ||
         u === 'https://...' ||
-        u === 'http://www.w3.org/2000/svg';
+        u === 'http://www.w3.org/2000/svg' ||
+        u === 'https://supabase.com/dashboard' ||
+        /^https:\/\/supabase\.com\/dashboard\/project\/(?:\$\{ref\}|[a-z0-9]{20}(?:\/(?:settings\/api-keys|auth\/providers|auth\/mfa))?)$/.test(
+          u,
+        ) ||
+        u === 'https://console.firebase.google.com';
       assert(allowed, `Unexpected URL "${u}" found in ${file}`);
     }
   }
@@ -106,6 +111,15 @@ test('all user-visible strings live in strings.ts and cover required labels', as
     assert.equal(STRINGS.routes.approveButton, 'Approve Route');
     assert.equal(STRINGS.routes.closeWindowButton, 'Close Window');
     assert.equal(STRINGS.routes.unpairButton, 'Unpair');
+    assert.equal(
+      STRINGS.controlPlane.permanentPairingHeadline,
+      'Paired devices stay linked forever. Invites only unlock initial device setup.',
+    );
+    assert.equal(STRINGS.invites.presetNever, 'Never expire');
+    assert.equal(STRINGS.wizard.title, '5-Minute Setup Wizard');
+    assert.equal(STRINGS.wizard.runCheckButton, 'Run Integration Check');
+    assert.equal(STRINGS.devices.pushBadgeReady, 'Push Ready');
+    assert.equal(STRINGS.devices.pushBadgeMissing, 'No Push Token');
   } finally {
     cleanup();
   }
