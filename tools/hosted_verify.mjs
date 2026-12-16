@@ -491,7 +491,7 @@ async function main() {
       return 'window/ack/msg round trip, idempotency & control-ack verified'
     })
 
-    await check('H2 per-kind TTL boundaries (msg 15m, window/ack 30m)', async () => {
+    await check('H2 per-kind TTL boundaries (msg 60m, window/ack 30m)', async () => {
       assert.equal((await postRelay('/v2/mailbox/send', s1.bearer, { to: r1.id, kind: 'msg', client_msg_id: randHex(16), blob: blobHex(218, 0x61) })).status, 200)
       assert.equal((await postRelay('/v2/mailbox/send', s1.bearer, { to: r1.id, kind: 'ack', client_msg_id: randHex(16), blob: blobHex(187, 0x62) })).status, 200)
       assert.equal((await postRelay('/v2/mailbox/send', r1.bearer, { to: s1.id, kind: 'window', client_msg_id: randHex(16), blob: blobHex(187, 0x63) })).status, 200)
@@ -503,7 +503,7 @@ async function main() {
       const winId = sItems.find((b) => b.kind === 'window').id
 
       runSql(`
-        update relay_private.mailbox set created_at = statement_timestamp() - interval '885 seconds' where id = '${msgId}';
+        update relay_private.mailbox set created_at = statement_timestamp() - interval '3585 seconds' where id = '${msgId}';
         update relay_private.mailbox set created_at = statement_timestamp() - interval '1785 seconds' where id in ('${ackId}','${winId}');
       `)
       assert.equal((await postRelay('/v2/mailbox/fetch', r1.bearer, { id: msgId })).status, 200)
@@ -511,22 +511,20 @@ async function main() {
       assert.equal((await postRelay('/v2/mailbox/fetch', s1.bearer, { id: winId })).status, 200)
 
       runSql(`
-        update relay_private.mailbox set created_at = statement_timestamp() - interval '901 seconds' where id = '${msgId}';
-        update relay_private.mailbox set created_at = statement_timestamp() - interval '901 seconds' where id in ('${ackId}','${winId}');
-      `)
-      assert.equal((await postRelay('/v2/mailbox/fetch', r1.bearer, { id: msgId })).status, 404)
-      assert.equal((await postRelay('/v2/mailbox/fetch', r1.bearer, { id: ackId })).status, 200)
-      assert.equal((await postRelay('/v2/mailbox/fetch', s1.bearer, { id: winId })).status, 200)
-
-      runSql(`
         update relay_private.mailbox set created_at = statement_timestamp() - interval '1802 seconds' where id in ('${ackId}','${winId}');
       `)
+      assert.equal((await postRelay('/v2/mailbox/fetch', r1.bearer, { id: msgId })).status, 200)
       assert.equal((await postRelay('/v2/mailbox/fetch', r1.bearer, { id: ackId })).status, 404)
       assert.equal((await postRelay('/v2/mailbox/fetch', s1.bearer, { id: winId })).status, 404)
+
+      runSql(`
+        update relay_private.mailbox set created_at = statement_timestamp() - interval '3601 seconds' where id = '${msgId}';
+      `)
+      assert.equal((await postRelay('/v2/mailbox/fetch', r1.bearer, { id: msgId })).status, 404)
       assert.equal((await postRelay('/v2/mailbox/list', r1.bearer, {})).json.blobs.length, 0)
       assert.equal((await postRelay('/v2/mailbox/list', s1.bearer, {})).json.blobs.length, 0)
       runSql(`delete from relay_private.mailbox where id in ('${msgId}','${ackId}','${winId}');`)
-      return 'msg=900s (expires while window/ack stay alive), window=1800s, ack=1800s verified live via fetch/list'
+      return 'msg=3600s (stays alive while 1800s window/ack expire, then expires at 3601s), window=1800s, ack=1800s verified live via fetch/list'
     })
 
     await check('H2 queue cap 200 through hosted API (4x50=200 ok, 201st 429, ack frees slot)', async () => {

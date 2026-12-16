@@ -146,33 +146,47 @@ export function parseSetupArgs(argv) {
   return out;
 }
 
-export function resolveSupabaseCli(env = process.env) {
+export function selectResolvedCliBinary(candidates, platform = process.platform) {
+  if (!Array.isArray(candidates)) return null;
+  const cleaned = candidates
+    .map((line) => (typeof line === 'string' ? line.trim() : ''))
+    .filter(Boolean);
+  if (platform === 'win32') {
+    return cleaned.find((entry) => entry.toLowerCase().endsWith('.exe')) ?? null;
+  }
+  return cleaned[0] ?? null;
+}
+
+export function resolveSupabaseCli(
+  env = process.env,
+  {
+    platform = process.platform,
+    arch = process.arch,
+    execFileSyncImpl = execFileSync,
+  } = {},
+) {
   if (env.SUPABASE_CLI) return env.SUPABASE_CLI;
-  const whichCmd = process.platform === 'win32' ? 'where' : 'which';
+  const whichCmd = platform === 'win32' ? 'where' : 'which';
   try {
-    const found = execFileSync(whichCmd, ['supabase'], {
+    const out = execFileSyncImpl(whichCmd, ['supabase'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
-    })
-      .split(/\r?\n/)[0]
-      ?.trim();
+    });
+    const found = selectResolvedCliBinary(String(out).split(/\r?\n/), platform);
     if (found) return found;
   } catch {
     // Fall through to npx cache scan / direct PATH check.
   }
 
   const npxRoots = [path.join(os.homedir(), '.npm', '_npx')];
-  if (process.platform === 'win32' && env.LOCALAPPDATA) {
+  if (platform === 'win32' && env.LOCALAPPDATA) {
     npxRoots.push(path.join(env.LOCALAPPDATA, 'npm-cache', '_npx'));
   }
-  const exeSuffix = process.platform === 'win32' ? '.exe' : '';
-  const platformPkgs = [
-    `cli-${process.platform}-${process.arch}`,
-    'cli-linux-x64',
-    'cli-darwin-arm64',
-    'cli-darwin-x64',
-    'cli-win32-x64',
-  ];
+  const exeSuffix = platform === 'win32' ? '.exe' : '';
+  const platformPkgs =
+    platform === 'win32'
+      ? [`cli-${platform}-${arch}`, 'cli-win32-x64', 'cli-win32-arm64']
+      : [`cli-${platform}-${arch}`, 'cli-linux-x64', 'cli-darwin-arm64', 'cli-darwin-x64'];
 
   for (const npxRoot of npxRoots) {
     if (!existsSync(npxRoot)) continue;
@@ -186,9 +200,10 @@ export function resolveSupabaseCli(env = process.env) {
     }
   }
 
+  const directCmd = platform === 'win32' ? 'supabase.exe' : 'supabase';
   try {
-    execFileSync('supabase', ['--version'], { stdio: ['ignore', 'ignore', 'ignore'] });
-    return 'supabase';
+    execFileSyncImpl(directCmd, ['--version'], { stdio: ['ignore', 'ignore', 'ignore'] });
+    return directCmd;
   } catch {
     // Not executable directly either.
   }

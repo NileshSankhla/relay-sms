@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,7 +24,9 @@ import {
   isMainModule,
   parseFcmServiceAccountJson,
   parseSetupArgs,
+  resolveSupabaseCli,
   sanitizeSecretError as sanitizeWizardError,
+  selectResolvedCliBinary,
   validateHttpsOrigin,
   withTempSecretEnvFile,
 } from '../../tools/setup_wizard.mjs';
@@ -791,4 +793,53 @@ test('tools/setup_wizard.mjs builds #c= setup URLs that round-trip cleanly throu
       }),
     /secret/i,
   );
+});
+
+test('tools/setup_wizard.mjs filters Windows where shims for .exe and falls back to npx cache', () => {
+  assert.equal(
+    selectResolvedCliBinary(['C:\\npm\\supabase', 'C:\\npm\\supabase.cmd'], 'win32'),
+    null,
+  );
+  assert.equal(
+    selectResolvedCliBinary(['C:\\npm\\supabase', 'C:\\npm\\supabase.cmd', 'C:\\tools\\Supabase.EXE'], 'win32'),
+    'C:\\tools\\Supabase.EXE',
+  );
+  assert.equal(
+    selectResolvedCliBinary(['/usr/local/bin/supabase', '/usr/bin/supabase'], 'linux'),
+    '/usr/local/bin/supabase',
+  );
+
+  const tmpLocalAppData = mkdtempSync(path.join(os.tmpdir(), 'relaysms-wincli-'));
+  try {
+    const exeDir = path.join(
+      tmpLocalAppData,
+      'npm-cache',
+      '_npx',
+      'hash123',
+      'node_modules',
+      '@supabase',
+      'cli-win32-x64',
+      'bin',
+    );
+    const exePath = path.join(exeDir, 'supabase.exe');
+    mkdirSync(exeDir, { recursive: true });
+    writeFileSync(exePath, '');
+
+    const resolved = resolveSupabaseCli(
+      { LOCALAPPDATA: tmpLocalAppData },
+      {
+        platform: 'win32',
+        arch: 'x64',
+        execFileSyncImpl: (cmd) => {
+          if (cmd === 'where') {
+            return 'C:\\Users\\dev\\AppData\\Roaming\\npm\\supabase\r\nC:\\Users\\dev\\AppData\\Roaming\\npm\\supabase.cmd\r\n';
+          }
+          throw new Error('not found');
+        },
+      },
+    );
+    assert.equal(resolved, exePath);
+  } finally {
+    rmSync(tmpLocalAppData, { recursive: true, force: true });
+  }
 });

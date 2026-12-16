@@ -439,14 +439,15 @@ async function main() {
 
     await check('T2 Step 1: Enroll real emulator receiver with Option B biometric & real FCM token', async () => {
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await waitUiContains('Set Up Receiver')
-      await tapText(/Device name/i)
+      await waitUiContains('Set Up Relay SMS')
+      await tapText('Receiver Phone')
+      await tapText(/Phone name/i)
       adbShell('input text Pixel10a-T2')
       hideImeIfOpen()
-      await tapText(/One-time invite code/i)
+      await tapText(/One-time invite token/i)
       adbShell(`input text ${rInv.json.invite}`)
       hideImeIfOpen()
-      await tapText('Enroll & Create Keys')
+      await tapText('Enroll Receiver with Biometric', { scrollIfNeeded: true })
       await touchFingerOnPrompt(1)
 
       let st = null
@@ -503,7 +504,7 @@ async function main() {
       adbShell(`am start -n ${PKG}/.MainActivity`)
       await tapText('Pair')
       await waitUiContains('Verify In Person')
-      await tapText('Fingerprints Match — Confirm', { scrollIfNeeded: true })
+      await tapText('Safety Codes Match — Confirm', { scrollIfNeeded: true })
       await waitUiContains('Paired and confirmed')
 
       // Synthetic sender confirms + admin approves route on hosted relay
@@ -532,7 +533,7 @@ async function main() {
     let baselineWakes = 0
 
     await check('T2 Step 3: Receiver opens 5m window (Option B biometric + ForegroundService) & synthetic sender verifies + acks', async () => {
-      await tapText('Consent')
+      await tapText('Windows')
       await waitUiContains('Window CLOSED')
       await tapText('5 min')
       await touchFingerOnPrompt(1)
@@ -649,6 +650,7 @@ async function main() {
       const sent = await sendSyntheticMsg('T2-OTP-112233')
       assert.equal(sent.res.status, 200)
       firstBlobHex = sent.blobHex
+      await tapText('Feed')
       await waitUiContains('T2-OTP-112233', 20_000)
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected real FCM wake count > ${baselineWakes}, got ${st.wakes}`)
@@ -656,8 +658,8 @@ async function main() {
       baselineWakes = Number(st.wakes)
       baselineDelivered = Number(st.delivered)
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Clear Now')
-      await waitUiContains('No verification code currently in memory')
+      await tapText('Clear All')
+      await waitUiContains('No relayed SMS yet')
       return `fcmWakes=${st.wakes} delivered=${baselineDelivered} code displayed & cleared`
     })
 
@@ -671,6 +673,7 @@ async function main() {
       assert.equal(rep.status, 200)
       const st = await assertRejectedIncrease('Replay')
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapText('Feed')
       const xml = uiDump()
       assert(!xml.includes('T2-OTP-112233'), 'Replayed code appeared in UI!')
       return `rejected=${st.rejected}`
@@ -681,6 +684,7 @@ async function main() {
       assert.equal(tamp.res.status, 200)
       const st = await assertRejectedIncrease('Tampered')
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapText('Feed')
       assert(!uiDump().includes('T2-TAMPER-0000'))
       return `rejected=${st.rejected}`
     })
@@ -696,10 +700,10 @@ async function main() {
       const deadline = Date.now() + 35_000
       while (Date.now() < deadline) {
         notifDump = adbShell('dumpsys notification --noredact || dumpsys notification', { allowFail: true })
-        if (notifDump.includes(PKG) && notifDump.includes('Verification code ready')) break
+        if (notifDump.includes(PKG) && notifDump.includes('Relayed SMS ready')) break
         await sleep(1000)
       }
-      if (!notifDump.includes('Verification code ready')) {
+      if (!notifDump.includes('Relayed SMS ready')) {
         const fgs = adbShell(`dumpsys activity services ${PKG}/.receiver.WindowForegroundService`, { allowFail: true })
         const mb = runSql(`select id, kind, length(blob) as blen from relay_private.mailbox where dst='${rId}';`, { readOnly: true })
         const stDbg = await probe('dump_status', {}, 'T2_STATUS').catch((e) => String(e))
@@ -709,8 +713,9 @@ async function main() {
       assert(!notifDump.includes('SECRET-SENDER'), 'Sender address leaked into Notification dump!')
 
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapText('Feed')
       await waitUiContains('T2-BG-334455', 10_000)
-      await tapText('Clear Now')
+      await tapText('Clear All')
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected background fcmWakes > ${baselineWakes}, got ${st.wakes}`)
       baselineWakes = Number(st.wakes)
@@ -722,7 +727,7 @@ async function main() {
       adbShell('input keyevent 3') // HOME -> background before killing process
       await sleep(1200)
       const beforeNotif = adbShell('dumpsys notification --noredact || dumpsys notification', { allowFail: true })
-      assert(beforeNotif.includes('Consent window open'), 'Expected active Consent window open notification before kill')
+      assert(beforeNotif.includes('Relay consent window open'), 'Expected active Relay consent window open notification before kill')
       const oldPid = adbShell(`pidof -s ${PKG}`, { allowFail: true }).trim()
       assert(oldPid, 'Expected live receiver PID before kill')
 
@@ -730,7 +735,7 @@ async function main() {
       adbShell(`run-as ${PKG} kill -9 ${oldPid}`)
       await sleep(800)
       const afterKillNotif = adbShell('dumpsys notification --noredact || dumpsys notification', { allowFail: true })
-      assert(!afterKillNotif.includes('Consent window open'), 'Window notification still present immediately after process death!')
+      assert(!afterKillNotif.includes('Relay consent window open'), 'Window notification still present immediately after process death!')
 
       // Send high-priority FCM wake via hosted relay while process is dead.
       const wakeMsg = await sendSyntheticMsg('T2-FIX3-445566', { addr: 'FIX3-PUSH' })
@@ -740,11 +745,11 @@ async function main() {
       const deadlineNotif = Date.now() + 35_000
       while (Date.now() < deadlineNotif) {
         notifRestored = adbShell('dumpsys notification --noredact || dumpsys notification', { allowFail: true })
-        if (notifRestored.includes('Consent window open') && notifRestored.includes('Verification code ready')) break
+        if (notifRestored.includes('Relay consent window open') && notifRestored.includes('Relayed SMS ready')) break
         await sleep(800)
       }
-      assert(notifRestored.includes('Consent window open'), 'Window indicator notification did not return after FCM wake!')
-      assert(notifRestored.includes('Verification code ready'), 'Code notification did not arrive after FCM wake!')
+      assert(notifRestored.includes('Relay consent window open'), 'Window indicator notification did not return after FCM wake!')
+      assert(notifRestored.includes('Relayed SMS ready'), 'Code notification did not arrive after FCM wake!')
 
       // Prove restored 15-second WindowForegroundService poll ticks on the revived PID.
       let pollLog = ''
@@ -760,8 +765,9 @@ async function main() {
 
       // Clear delivered code & sync new in-process counters before Case 5.
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapText('Feed')
       await waitUiContains('T2-FIX3-445566', 10_000)
-      await tapText('Clear Now')
+      await tapText('Clear All')
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) >= 1, `Expected revived process fcmWakes >= 1, got ${st.wakes}`)
       assert(Number(st.open) === 1, `Expected revived process open=1, got ${st.open}`)
@@ -783,10 +789,10 @@ async function main() {
       const deadline = Date.now() + 45_000
       while (Date.now() < deadline) {
         notifDump = adbShell('dumpsys notification --noredact || dumpsys notification', { allowFail: true })
-        if (notifDump.includes(PKG) && notifDump.includes('Verification code ready')) break
+        if (notifDump.includes(PKG) && notifDump.includes('Relayed SMS ready')) break
         await sleep(1000)
       }
-      if (!notifDump.includes('Verification code ready')) {
+      if (!notifDump.includes('Relayed SMS ready')) {
         const fgs = adbShell(`dumpsys activity services ${PKG}/.receiver.WindowForegroundService`, { allowFail: true })
         const mb = runSql(`select id, kind, length(blob) as blen from relay_private.mailbox where dst='${rId}';`, { readOnly: true })
         const stDbg = await probe('dump_status', {}, 'T2_STATUS').catch((e) => String(e))
@@ -797,8 +803,9 @@ async function main() {
 
       await unlockWithPin()
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapText('Feed')
       await waitUiContains('T2-LOCK-556677', 10_000)
-      await tapText('Clear Now')
+      await tapText('Clear All')
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected locked-screen fcmWakes > ${baselineWakes}, got ${st.wakes}`)
       baselineWakes = Number(st.wakes)
@@ -816,6 +823,7 @@ async function main() {
       assert.equal(exp.res.status, 200)
       const sy = await assertRejectedIncrease('Expired')
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapText('Feed')
       assert(!uiDump().includes('T2-EXP-778899'))
       return `rejected=${sy.rejected}`
     })
@@ -823,7 +831,7 @@ async function main() {
     await check('T2 Case 7: Message created after explicit Close button is rejected & never shown', async () => {
       await unlockWithPin()
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Consent')
+      await tapText('Windows')
       await tapText('5 min')
       await touchFingerOnPrompt(1)
       await waitUiContains('Window OPEN')
@@ -845,7 +853,7 @@ async function main() {
       ])
       await postRelay('/v2/mailbox/ack', s1Bearer, { id: win2Meta.id })
 
-      await tapText('CLOSE WINDOW NOW', { scrollIfNeeded: true })
+      await tapText('Close / Pause Now', { scrollIfNeeded: true })
       await touchFingerOnPrompt(1)
       await waitUiContains('Window CLOSED')
       const afterClose = await sendSyntheticMsg('T2-CLOSED-990011', {
@@ -855,6 +863,7 @@ async function main() {
       assert.equal(afterClose.res.status, 200)
       const sy = await assertRejectedIncrease('AfterClose')
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapText('Feed')
       assert(!uiDump().includes('T2-CLOSED-990011'))
       return `after-close rejected=${sy.rejected}`
     })

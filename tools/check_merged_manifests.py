@@ -40,6 +40,12 @@ ALLOWED_ACTIVITIES = {
     "com.google.android.gms.common.api.GoogleApiActivity",
 }
 
+DISALLOWED_ACTIVITIES = {
+    "in.relaysms.v2.RelayProbeActivity",
+    "in.relaysms.v2.K1EnrollmentProbeActivity",
+    "in.relaysms.v2.T2HostedProbeActivity",
+}
+
 ALLOWED_SERVICES = {
     "in.relaysms.v2.MessagingService",
     "in.relaysms.v2.receiver.WindowForegroundService",
@@ -132,6 +138,9 @@ def inspect_manifest(path: Path) -> list[str]:
         _normalize_component_name(c.attrib.get(f"{ANDROID_NS}name", "<unnamed>"), pkg): c
         for c in app.findall("activity")
     }
+    disallowed_acts = sorted(set(activities) & DISALLOWED_ACTIVITIES)
+    if disallowed_acts:
+        errors.append(f"Disallowed probe <activity> components in release manifest: {disallowed_acts}")
     unexpected_acts = sorted(set(activities) - ALLOWED_ACTIVITIES)
     if unexpected_acts:
         errors.append(f"Unexpected release <activity> components (probe or Fossify leak?): {unexpected_acts}")
@@ -253,6 +262,8 @@ def run_self_test() -> None:
             <application android:allowBackup="true" android:usesCleartextTraffic="true">
                 <activity android:name="in.relaysms.v2.MainActivity" android:exported="true" />
                 <activity android:name="in.relaysms.v2.RelayProbeActivity" android:exported="true" />
+                <activity android:name="in.relaysms.v2.K1EnrollmentProbeActivity" android:exported="true" />
+                <activity android:name="in.relaysms.v2.T2HostedProbeActivity" android:exported="true" />
                 <activity android:name="org.fossify.messages.activities.MainActivity" android:exported="true" />
                 <service android:name="in.relaysms.v2.MessagingService" android:exported="true" />
                 <service android:name="in.relaysms.v2.receiver.WindowForegroundService" android:exported="false" android:foregroundServiceType="dataSync" />
@@ -267,6 +278,8 @@ def run_self_test() -> None:
         assert any("allowBackup" in e for e in errs), f"Expected allowBackup failure, got {errs}"
         assert any("usesCleartextTraffic" in e for e in errs), f"Expected cleartext failure, got {errs}"
         assert any("RelayProbeActivity" in e for e in errs), f"Expected probe activity failure, got {errs}"
+        assert any("K1EnrollmentProbeActivity" in e for e in errs), f"Expected K1 probe activity failure, got {errs}"
+        assert any("T2HostedProbeActivity" in e for e in errs), f"Expected T2 probe activity failure, got {errs}"
         assert any("org.fossify.messages.activities.MainActivity" in e for e in errs), f"Expected Fossify activity failure, got {errs}"
         assert any("remoteMessaging" in e for e in errs), f"Expected foregroundServiceType failure, got {errs}"
         assert any("MessagingService must have android:exported='false'" in e for e in errs), f"Expected MessagingService failure, got {errs}"
