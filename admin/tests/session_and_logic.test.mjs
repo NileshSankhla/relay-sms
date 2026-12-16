@@ -5,14 +5,24 @@ import { loadAdminModules } from './_load_src.mjs';
 const loaded = await loadAdminModules(['session', 'logic', 'strings']);
 const { AdminSessionStore, IDLE_TIMEOUT_MS, parseJwtClaims } = loaded.mods.session;
 const {
+  buildSetupWizardCommand,
+  buildSupabaseDashboardLinks,
+  classifyDeviceLifecycle,
   classifyRoute,
+  extractSupabaseProjectRef,
   formatCountdownMs,
   formatHexGroups,
+  formatInviteTtl,
   formatTimestamp,
   getActiveRoutesForReceiver,
+  INVITE_TTL_PRESETS,
   isValidTotpCode,
+  resolveInitialRelayOverride,
+  resolveWizardDiagnosticsDraft,
+  syncRelayOverrideOnUrlChange,
   validateHttpsProjectUrl,
   validateInviteInput,
+  validatePublishableKeyInput,
 } = loaded.mods.logic;
 const { STRINGS } = loaded.mods.strings;
 
@@ -122,21 +132,88 @@ test('AdminSessionStore keeps state in RAM only, enforces aal2, clears on signou
   assert.deepEqual(store.getInstallations(), []);
 });
 
-test('validateInviteInput enforces 1..32 Unicode code points, no control chars, and integer TTL 1..1440', () => {
+test('validateInviteInput enforces 1..32 Unicode code points, no control chars, and integer TTL 0 or 1..525600', () => {
   assert.deepEqual(validateInviteInput('sender', '  Phone 1  ', '1440'), {
     ok: true,
     role: 'sender',
     label: 'Phone 1',
     ttlMinutes: 1440,
   });
+  assert.deepEqual(validateInviteInput('sender', 'Test', 0), {
+    ok: true,
+    role: 'sender',
+    label: 'Test',
+    ttlMinutes: 0,
+  });
+  assert.deepEqual(validateInviteInput('receiver', 'Test', '10080'), {
+    ok: true,
+    role: 'receiver',
+    label: 'Test',
+    ttlMinutes: 10080,
+  });
+  assert.deepEqual(validateInviteInput('receiver', 'Test', 525600), {
+    ok: true,
+    role: 'receiver',
+    label: 'Test',
+    ttlMinutes: 525600,
+  });
   assert.equal(validateInviteInput('receiver', 'a'.repeat(32), 1).ok, true);
   assert.equal(validateInviteInput('receiver', 'a'.repeat(33), 1).ok, false);
   assert.equal(validateInviteInput('receiver', '   ', 1).ok, false);
   assert.equal(validateInviteInput('sender', 'bad\nlabel', 10).ok, false);
-  assert.equal(validateInviteInput('sender', 'ok', 0).ok, false);
-  assert.equal(validateInviteInput('sender', 'ok', 1441).ok, false);
+  assert.equal(validateInviteInput('sender', 'ok', '').ok, false);
+  assert.equal(validateInviteInput('sender', 'ok', '   ').ok, false);
+  assert.equal(validateInviteInput('sender', 'ok', -1).ok, false);
+  assert.equal(validateInviteInput('sender', 'ok', 525601).ok, false);
   assert.equal(validateInviteInput('sender', 'ok', '12.5').ok, false);
   assert.equal(validateInviteInput('other', 'ok', 10).ok, false);
+});
+
+test('Supabase ref extraction, dashboard links, CLI command builder, invite presets, and device lifecycle classification', () => {
+  const ref = 'abcdefghijklmnopqrst';
+  assert.equal(extractSupabaseProjectRef(`https://${ref}.supabase.co/`), ref);
+  assert.equal(extractSupabaseProjectRef('https://short.supabase.co'), null);
+  assert.equal(extractSupabaseProjectRef('https://evil-example.com'), null);
+
+  const links = buildSupabaseDashboardLinks(`https://${ref}.supabase.co`);
+  assert.equal(links.ref, ref);
+  assert.equal(links.home, `https://supabase.com/dashboard/project/${ref}`);
+  assert.equal(links.apiKeys, `https://supabase.com/dashboard/project/${ref}/settings/api-keys`);
+  assert.equal(links.authProviders, `https://supabase.com/dashboard/project/${ref}/auth/providers`);
+  assert.equal(links.authMfa, `https://supabase.com/dashboard/project/${ref}/auth/mfa`);
+
+  const fallbackLinks = buildSupabaseDashboardLinks('https://custom-host.example.com');
+  assert.equal(fallbackLinks.ref, null);
+  assert.equal(fallbackLinks.home, 'https://supabase.com/dashboard');
+  assert.equal(fallbackLinks.apiKeys, 'https://supabase.com/dashboard');
+
+  assert.equal(
+    buildSetupWizardCommand(`https://${ref}.supabase.co`, 'https://alice.github.io/relay-sms/'),
+    `node tools/setup_wizard.mjs --ref ${ref} --origin https://alice.github.io`,
+  );
+  assert.equal(buildSetupWizardCommand('', 'http://insecure.local'), 'node tools/setup_wizard.mjs');
+
+  assert.deepEqual(
+    INVITE_TTL_PRESETS.map((p) => p.minutes),
+    [60, 1440, 10080, 43200, 0],
+  );
+  assert.match(formatInviteTtl(0), /never/i);
+  assert.match(formatInviteTtl(10080), /7 days/i);
+
+  const s1 = '00'.repeat(16);
+  const s2 = '11'.repeat(16);
+  const s3 = '22'.repeat(16);
+  const s4 = '33'.repeat(16);
+  const r1 = '44'.repeat(16);
+  const routes = [
+    { sender: s3, receiver: r1, active: false, sender_confirmation: { nonce_hash: 'aa'.repeat(32), self_fp: s3, peer_fp: r1 }, receiver_confirmation: null },
+    { sender: s4, receiver: r1, active: true, sender_confirmation: null, receiver_confirmation: null },
+  ];
+  assert.equal(classifyDeviceLifecycle({ id: s1, role: 'sender', label: 'S1', revoked: false, has_push_token: false }, routes), 'enrolled');
+  assert.equal(classifyDeviceLifecycle({ id: s2, role: 'sender', label: 'S2', revoked: false, has_push_token: true }, routes), 'push_ready');
+  assert.equal(classifyDeviceLifecycle({ id: s3, role: 'sender', label: 'S3', revoked: false, has_push_token: true }, routes), 'paired');
+  assert.equal(classifyDeviceLifecycle({ id: s4, role: 'sender', label: 'S4', revoked: false, has_push_token: true }, routes), 'route_active');
+  assert.equal(classifyDeviceLifecycle({ id: s4, role: 'sender', label: 'S4', revoked: true, has_push_token: false }, routes), 'revoked');
 });
 
 test('classifyRoute detects active, ready, awaiting_peer, mismatch, revoked_peer, and inactive states', () => {
@@ -238,4 +315,112 @@ test('formatting and URL/TOTP validation helpers', () => {
   assert.equal(validateHttpsProjectUrl('https://demo.supabase.co/'), 'https://demo.supabase.co');
   assert.equal(validateHttpsProjectUrl('http://demo.supabase.co'), null);
   assert.equal(validateHttpsProjectUrl('https://demo.supabase.co?x=1'), null);
+});
+
+test('Setup Wizard relay override helpers clear derived URLs on project switch and preserve custom overrides', () => {
+  const oldUrl = 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co';
+  const oldDerived = `${oldUrl}/functions/v1/relay/`;
+  const newUrl = 'https://bbbbbbbbbbbbbbbbbbbb.supabase.co';
+  const customOverride = 'https://edge.custom.example/relay/';
+
+  assert.equal(resolveInitialRelayOverride(oldUrl, oldDerived), '');
+  assert.equal(resolveInitialRelayOverride(oldUrl, `${oldUrl}/functions/v1/relay`), '');
+  assert.equal(resolveInitialRelayOverride(oldUrl, customOverride), customOverride);
+  assert.equal(resolveInitialRelayOverride(oldUrl, undefined), '');
+
+  assert.equal(syncRelayOverrideOnUrlChange(oldUrl, newUrl, oldDerived), '');
+  assert.equal(syncRelayOverrideOnUrlChange(oldUrl, newUrl, ''), '');
+  assert.equal(syncRelayOverrideOnUrlChange(oldUrl, newUrl, customOverride), customOverride);
+});
+
+test('resolveWizardDiagnosticsDraft validates secrets/URLs and allows probing valid URL with empty publishableKey', () => {
+  const validUrl = 'https://bbbbbbbbbbbbbbbbbbbb.supabase.co/';
+  const baseFb = {
+    projectId: 'proj-1',
+    senderId: '123456',
+    apiKey: 'AIzaSyDemoPublicApiKey123456',
+    appId: '1:123456:android:abcdef123456',
+    senderAppId: '',
+    receiverAppId: '',
+  };
+
+  // Empty publishableKey with valid URL -> ok: true, canSave: false (allows /health probe + authNoKey warning)
+  const noKey = resolveWizardDiagnosticsDraft({
+    supabaseUrl: validUrl,
+    publishableKey: '   ',
+    relayUrl: '',
+    firebase: baseFb,
+  });
+  assert.equal(noKey.ok, true);
+  assert.equal(noKey.canSave, false);
+  assert.equal(noKey.config.supabaseUrl, 'https://bbbbbbbbbbbbbbbbbbbb.supabase.co');
+  assert.equal(noKey.config.publishableKey, '');
+  assert.equal(noKey.config.relayUrl, 'https://bbbbbbbbbbbbbbbbbbbb.supabase.co/functions/v1/relay/');
+  assert.equal(noKey.config.firebase?.projectId, 'proj-1');
+
+  // Valid URL + valid publishableKey -> ok: true, canSave: true
+  const ready = resolveWizardDiagnosticsDraft({
+    supabaseUrl: validUrl,
+    publishableKey: 'sb_publishable_demo_123456',
+    relayUrl: '',
+    firebase: baseFb,
+  });
+  assert.equal(ready.ok, true);
+  assert.equal(ready.canSave, true);
+
+  // Secret pasted in publishableKey or Firebase field -> explicit error
+  const secretInKey = resolveWizardDiagnosticsDraft({
+    supabaseUrl: validUrl,
+    publishableKey: 'sb_secret_leaked',
+    relayUrl: '',
+    firebase: baseFb,
+  });
+  assert.deepEqual(secretInKey, { ok: false, error: STRINGS.config.secretKeyRejectedError });
+
+  const secretInFb = resolveWizardDiagnosticsDraft({
+    supabaseUrl: validUrl,
+    publishableKey: 'sb_publishable_demo_123456',
+    relayUrl: '',
+    firebase: { ...baseFb, apiKey: 'sb_secret_fb_oops' },
+  });
+  assert.deepEqual(secretInFb, { ok: false, error: STRINGS.config.secretKeyRejectedError });
+
+  // Invalid or empty URL -> explicit URL error
+  const badUrl = resolveWizardDiagnosticsDraft({
+    supabaseUrl: 'http://insecure.supabase.co',
+    publishableKey: 'sb_publishable_demo_123456',
+    relayUrl: '',
+    firebase: baseFb,
+  });
+  assert.deepEqual(badUrl, { ok: false, error: STRINGS.config.urlRequiredError });
+
+  const badRelay = resolveWizardDiagnosticsDraft({
+    supabaseUrl: validUrl,
+    publishableKey: 'sb_publishable_demo_123456',
+    relayUrl: 'https://custom.example/relay?bad=1',
+    firebase: baseFb,
+  });
+  assert.deepEqual(badRelay, { ok: false, error: STRINGS.config.urlRequiredError });
+});
+
+test('validatePublishableKeyInput validates publishable key independently of partial URL state', () => {
+  assert.deepEqual(validatePublishableKeyInput('   '), {
+    ok: false,
+    reason: 'empty',
+    error: STRINGS.wizard.step1KeyEmpty,
+  });
+  assert.deepEqual(validatePublishableKeyInput('  sb_publishable_demo_123456  '), {
+    ok: true,
+    key: 'sb_publishable_demo_123456',
+  });
+  assert.deepEqual(validatePublishableKeyInput('sb_secret_oops'), {
+    ok: false,
+    reason: 'secret',
+    error: STRINGS.config.secretKeyRejectedError,
+  });
+  assert.deepEqual(validatePublishableKeyInput('-----BEGIN PRIVATE KEY-----\nabc'), {
+    ok: false,
+    reason: 'secret',
+    error: STRINGS.config.secretKeyRejectedError,
+  });
 });

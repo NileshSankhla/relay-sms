@@ -55,7 +55,7 @@ class PipelineTest {
         val grantBytes = obj("open")["payload_hex"].asString.bytes().copyOfRange(2, 18)
         openWindowPair(sender, receiver, 300_000L, grantBytes)
 
-        assertEquals(300_000L, DEFAULT_MSG_LIFETIME_MS)
+        assertEquals(900_000L, DEFAULT_MSG_LIFETIME_MS)
         assertEquals(120_000L, MIN_MSG_LIFETIME_MS)
         assertEquals(900_000L, MAX_MSG_LIFETIME_MS)
         assertThrows(IllegalArgumentException::class.java) {
@@ -332,12 +332,31 @@ class PipelineTest {
             assertEquals(0, outbox.status(receiverId).queued)
         }
 
-        // 5. Loss of SMS role deletes all unsent outbox entries even if role is later restored.
+        // 5. Temporary loss of SMS role or automatic time pauses without deleting queued outbox entries; resumes once restored.
         run {
-            val (s, _, outbox) = preparedScenario()
+            val (s, r, outbox) = preparedScenario()
+            val relay = MemoryRelay { s.clock.now.wall }
+            val (sApi, rApi) = setupConnectedPair(relay, s, r)
+            val routedApi = object : DeviceApi by sApi {
+                override fun send(signal: SignalRequest) =
+                    sApi.send(SignalRequest(rApi.id!!, signal.kind, signal.clientMsgId, signal.blobHex))
+            }
             s.clock.now = s.clock.now.copy(hasRole = false)
             assertFalse(s.core.ready(receiverId))
+            assertEquals("clock_or_role", outbox.capture(receiverId, "DEMO", "PAUSED").cause)
+            assertEquals(0, outbox.flush(routedApi).sent)
+            assertEquals(1, outbox.status(receiverId).queued)
+
             s.clock.now = s.clock.now.copy(hasRole = true)
+            assertTrue(s.core.ready(receiverId))
+            assertEquals(1, outbox.status(receiverId).queued)
+
+            s.clock.now = s.clock.now.copy(automatic = false)
+            assertFalse(s.core.ready(receiverId))
+            assertEquals(1, outbox.status(receiverId).queued)
+            s.clock.now = s.clock.now.copy(automatic = true)
+            assertTrue(s.core.ready(receiverId))
+            assertEquals(1, outbox.flush(routedApi).sent)
             assertEquals(0, outbox.status(receiverId).queued)
         }
 
@@ -813,6 +832,90 @@ class PipelineTest {
         val over = ByteArray(1_048_577) { 0x41 }
         assertThrows(IllegalArgumentException::class.java) {
             readBoundedBytes(ByteArrayInputStream(over), 1_048_576)
+        }
+    }
+
+    @Test fun alwaysOnSurvivesSenderRestartRebootAndNtpJumpAndDeliversMultiSmsToRelayedFeed() {
+        val sDir = Files.createTempDirectory("relay-ao-sender")
+        val rDir = Files.createTempDirectory("relay-ao-receiver")
+        try {
+            val now = longArrayOf(T)
+            val relay = MemoryRelay { now[0] }
+            val sClient = relay.Client()
+            val rClient = relay.Client()
+            val sId = sClient.enroll(relay.invitation("sender"), "10".repeat(32))
+            val rId = rClient.enroll(relay.invitation("receiver"), "20".repeat(32))
+
+            val sVault = FakeVault()
+            val rVault = FakeVault()
+            val sPeer = generateIdentity(sId, "sender", sVault, LazysodiumCrypto)
+            val rPeer = generateIdentity(rId, "receiver", rVault, LazysodiumCrypto)
+            val sStore1 = FileState(sDir, initialize = true)
+            val rStore = FileState(rDir, initialize = true)
+            val sClock = TestClock(ClockSample(now[0], 10_000L, "boot-1", true, true))
+            val rClock = TestClock(ClockSample(now[0], 10_000L, "boot-1", true, true))
+            val sCore1 = Protocol(sPeer, sVault, sStore1, sClock, LazysodiumCrypto)
+            val rCore = Protocol(rPeer, rVault, rStore, rClock, LazysodiumCrypto)
+
+            val origin = "https://relay.invalid"
+            val sPairing = Pairing(PairQr(sPeer, origin, "Sender1", "0".repeat(32)), sStore1, LazysodiumCrypto)
+            val rPairing = Pairing(PairQr(rPeer, origin, "Receiver1", "0".repeat(32)), rStore, LazysodiumCrypto)
+            val reqQr = sPairing.start()
+            val scannedByR = rPairing.inspect(reqQr.encode())
+            val (respQr, rConfirm) = rPairing.confirm(scannedByR.peer.fingerprint)
+            val scannedByS = sPairing.inspect(respQr.encode())
+            val (_, sConfirm) = sPairing.confirm(scannedByS.peer.fingerprint)
+            rClient.confirm(sId, rConfirm)
+            sClient.confirm(rId, sConfirm)
+            relay.approve(sId, rId)
+
+            val consent = ConsentStateModel(rPeer, rStore, rClock, LazysodiumCrypto, rCore)
+            assertTrue(consent.openAlwaysOnWithAuthenticatedKeys(sId, rVault, rClient).isSuccess)
+
+            // Delayed sender sync 15m later still accepts Always-On.
+            now[0] += 15 * 60_000L
+            sClock.at(now[0]); rClock.at(now[0])
+            sClient.list().blobs.single().let {
+                assertEquals("accept", sCore1.verify("window", sClient.fetch(it).blobHex.bytes()))
+                sClient.ack(it.id)
+            }
+            sClient.send(sCore1.readinessSignal(rId)!!)
+            val feed = RelayedFeedModel({ "Sender1" }, { now[0] })
+            assertEquals(1, ReceiverPipeline(rClient, rCore).sync(feed).acksAccepted)
+            assertTrue(consent.snapshot(now[0]).peers.single().ackReceived)
+
+            // Sender process death + reboot + >2s NTP wall-clock jump.
+            now[0] += 12_000L
+            val rebootClock = TestClock(ClockSample(now[0], 50L, "boot-2", true, true))
+            val sStore2 = FileState(sDir)
+            val sCore2 = Protocol(sPeer, sVault, sStore2, rebootClock, LazysodiumCrypto)
+            assertTrue(sCore2.ready(rId))
+            rebootClock.now = rebootClock.now.copy(wall = now[0] + 8_000L)
+            now[0] += 8_000L
+            rClock.at(now[0])
+            assertTrue(sCore2.ready(rId))
+
+            val builder = MessageBuilder(sPeer, sVault, sStore2, sCore2, rebootClock, LazysodiumCrypto)
+            val outbox = Outbox(sPeer, builder, sStore2, sCore2)
+            assertTrue(outbox.capture(rId, "BANK", "First OTP 112233").accepted)
+            now[0] += 1_000L; rebootClock.at(now[0]); rClock.at(now[0])
+            assertTrue(outbox.capture(rId, "SHOP", "Second code 445566").accepted)
+            assertEquals(2, outbox.flush(sClient).sent)
+
+            val syncRes = ReceiverPipeline(rClient, rCore).sync(feed)
+            assertEquals(2, syncRes.delivered)
+            assertEquals(listOf("445566", "112233"), feed.items().map { it.extractedCode })
+
+            // Close Always-On cleanly.
+            assertEquals(ReceiverErrorCode.NONE, consent.closeWindow(sId, rVault, rVault, rClient))
+            sClient.list().blobs.single().let {
+                assertEquals("accept", sCore2.verify("window", sClient.fetch(it).blobHex.bytes()))
+                sClient.ack(it.id)
+            }
+            assertFalse(sCore2.ready(rId))
+        } finally {
+            sDir.toFile().deleteRecursively()
+            rDir.toFile().deleteRecursively()
         }
     }
 }

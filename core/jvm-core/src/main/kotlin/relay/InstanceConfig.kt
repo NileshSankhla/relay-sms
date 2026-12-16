@@ -1,5 +1,6 @@
 package relay
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
@@ -147,15 +148,7 @@ data class InstanceConfig(
             if (version != SCHEMA_VERSION) {
                 throw SetupConfigException(SetupErrorKind.WRONG_VERSION, "Unsupported instance config version $version")
             }
-            return fromFields(
-                relayUrl = requireStringField(obj, "relayUrl"),
-                supabaseUrl = requireStringField(obj, "supabaseUrl"),
-                supabasePublishableKey = requireStringField(obj, "supabasePublishableKey"),
-                firebaseApiKey = requireStringField(obj, "firebaseApiKey"),
-                firebaseAppId = requireStringField(obj, "firebaseAppId"),
-                firebaseSenderId = requireStringField(obj, "firebaseSenderId"),
-                firebaseProjectId = requireStringField(obj, "firebaseProjectId")
-            )
+            return extractInstanceConfig(obj, role = null)
         }
 
         private fun validateFirebaseFields(
@@ -254,15 +247,7 @@ data class SetupInvitePayload(
                     "Setup payload is for $role, expected $expectedRole"
                 )
             }
-            val config = InstanceConfig.fromFields(
-                relayUrl = requireStringField(obj, "relayUrl"),
-                supabaseUrl = requireStringField(obj, "supabaseUrl"),
-                supabasePublishableKey = requireStringField(obj, "supabasePublishableKey"),
-                firebaseApiKey = requireStringField(obj, "firebaseApiKey"),
-                firebaseAppId = requireStringField(obj, "firebaseAppId"),
-                firebaseSenderId = requireStringField(obj, "firebaseSenderId"),
-                firebaseProjectId = requireStringField(obj, "firebaseProjectId")
-            )
+            val config = extractInstanceConfig(obj, role = role)
             val inviteToken = requireStringField(obj, "inviteToken").trim().lowercase()
             if (!inviteToken.matches(INVITE_HEX_RE)) {
                 throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Invite token must be 64 hex chars")
@@ -303,7 +288,7 @@ data class SetupInvitePayload(
     }
 }
 
-private fun parseStrictObject(rawJson: String): com.google.gson.JsonObject {
+private fun parseStrictObject(rawJson: String): JsonObject {
     return try {
         val reader = JsonReader(StringReader(rawJson)).apply {
             strictness = Strictness.STRICT
@@ -320,16 +305,79 @@ private fun parseStrictObject(rawJson: String): com.google.gson.JsonObject {
     }
 }
 
-private fun requireStringField(obj: com.google.gson.JsonObject, name: String): String {
-    val el = obj.get(name)
-        ?: throw SetupConfigException(SetupErrorKind.INVALID_FORMAT, "Missing field '$name'")
-    if (!el.isJsonPrimitive || !el.asJsonPrimitive.isString) {
-        throw SetupConfigException(SetupErrorKind.INVALID_FORMAT, "Field '$name' must be a string")
+private fun extractInstanceConfig(obj: JsonObject, role: String?): InstanceConfig {
+    val fbObj = obj.get("firebase")?.let { el ->
+        if (!el.isJsonObject) {
+            throw SetupConfigException(SetupErrorKind.INVALID_FORMAT, "Field 'firebase' must be an object")
+        }
+        el.asJsonObject
     }
-    return el.asString
+    val legacyAppKeys = when (role) {
+        "sender" -> listOf("senderAppId", "firebaseSenderAppId", "receiverAppId", "firebaseReceiverAppId")
+        "receiver" -> listOf("receiverAppId", "firebaseReceiverAppId", "senderAppId", "firebaseSenderAppId")
+        else -> listOf("senderAppId", "firebaseSenderAppId", "receiverAppId", "firebaseReceiverAppId")
+    }
+    val appIdCandidates = buildList {
+        add(obj to "firebaseAppId")
+        add(obj to "appId")
+        if (fbObj != null) {
+            add(fbObj to "appId")
+            add(fbObj to "firebaseAppId")
+        }
+        for (k in legacyAppKeys) {
+            add(obj to k)
+            if (fbObj != null) add(fbObj to k)
+        }
+    }
+    val apiKeyCandidates = firebaseFieldCandidates(obj, fbObj, "firebaseApiKey", "apiKey")
+    val senderIdCandidates = firebaseFieldCandidates(obj, fbObj, "firebaseSenderId", "senderId")
+    val projectIdCandidates = firebaseFieldCandidates(obj, fbObj, "firebaseProjectId", "projectId")
+    return InstanceConfig.fromFields(
+        relayUrl = requireStringField(obj, "relayUrl"),
+        supabaseUrl = requireStringField(obj, "supabaseUrl"),
+        supabasePublishableKey = resolveStringCandidate(
+            listOf(obj to "supabasePublishableKey", obj to "publishableKey"),
+            "supabasePublishableKey"
+        ),
+        firebaseApiKey = resolveStringCandidate(apiKeyCandidates, "firebaseApiKey"),
+        firebaseAppId = resolveStringCandidate(appIdCandidates, "firebaseAppId"),
+        firebaseSenderId = resolveStringCandidate(senderIdCandidates, "firebaseSenderId"),
+        firebaseProjectId = resolveStringCandidate(projectIdCandidates, "firebaseProjectId")
+    )
 }
 
-private fun requireIntField(obj: com.google.gson.JsonObject, name: String): Int {
+private fun firebaseFieldCandidates(
+    root: JsonObject,
+    nested: JsonObject?,
+    topKey: String,
+    nestedKey: String
+): List<Pair<JsonObject, String>> = buildList {
+    add(root to topKey)
+    if (nested != null) {
+        add(nested to nestedKey)
+        add(nested to topKey)
+    }
+}
+
+private fun resolveStringCandidate(candidates: List<Pair<JsonObject, String>>, canonicalName: String): String {
+    var firstPresent: String? = null
+    for ((container, fieldName) in candidates) {
+        val el = container.get(fieldName) ?: continue
+        if (!el.isJsonPrimitive || !el.asJsonPrimitive.isString) {
+            throw SetupConfigException(SetupErrorKind.INVALID_FORMAT, "Field '$fieldName' must be a string")
+        }
+        val value = el.asString
+        if (firstPresent == null) firstPresent = value
+        if (value.isNotBlank()) return value
+    }
+    return firstPresent
+        ?: throw SetupConfigException(SetupErrorKind.INVALID_FORMAT, "Missing field '$canonicalName'")
+}
+
+private fun requireStringField(obj: JsonObject, name: String): String =
+    resolveStringCandidate(listOf(obj to name), name)
+
+private fun requireIntField(obj: JsonObject, name: String): Int {
     val el = obj.get(name)
         ?: throw SetupConfigException(SetupErrorKind.INVALID_FORMAT, "Missing field '$name'")
     if (!el.isJsonPrimitive || !el.asJsonPrimitive.isNumber) {

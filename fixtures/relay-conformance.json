@@ -1,10 +1,10 @@
 {
   "constants": {
     "recipient_queue_cap": 200,
-    "msg_ttl_ms": 900000,
+    "msg_ttl_ms": 3600000,
     "window_ttl_ms": 1800000,
     "ack_ttl_ms": 1800000,
-    "dedupe_ttl_ms": 7200000,
+    "dedupe_ttl_ms": 10800000,
     "control_ttl_ms": 86400000,
     "msg_min_bytes": 218,
     "msg_max_bytes": 8474,
@@ -35,8 +35,8 @@
     { "name": "msg_wrong_wrapper_01", "actor": "S", "to": "R", "kind": "msg", "first_byte": "01", "bytes": 218, "expect_status": 400 }
   ],
   "ttl": [
-    { "name": "msg_before_expiry", "actor": "S", "to": "R", "kind": "msg", "bytes": 218, "age_ms": 895000, "expect_listed": true, "expect_fetch_status": 200 },
-    { "name": "msg_at_expiry", "actor": "S", "to": "R", "kind": "msg", "bytes": 218, "age_ms": 900000, "expect_listed": false, "expect_fetch_status": 404 },
+    { "name": "msg_before_expiry", "actor": "S", "to": "R", "kind": "msg", "bytes": 218, "age_ms": 3595000, "expect_listed": true, "expect_fetch_status": 200 },
+    { "name": "msg_at_expiry", "actor": "S", "to": "R", "kind": "msg", "bytes": 218, "age_ms": 3600000, "expect_listed": false, "expect_fetch_status": 404 },
     { "name": "window_before_expiry", "actor": "R", "to": "S", "kind": "window", "bytes": 187, "age_ms": 1795000, "expect_listed": true, "expect_fetch_status": 200 },
     { "name": "window_at_expiry", "actor": "R", "to": "S", "kind": "window", "bytes": 187, "age_ms": 1800000, "expect_listed": false, "expect_fetch_status": 404 },
     { "name": "ack_before_expiry", "actor": "S", "to": "R", "kind": "ack", "bytes": 187, "age_ms": 1795000, "expect_listed": true, "expect_fetch_status": 200 },

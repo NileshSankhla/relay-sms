@@ -71,7 +71,7 @@ jobs:
         if: matrix.language == 'java-kotlin'
         run: |
           gradle --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
-            :jvm-core:compileTestKotlin :android-core:compileDebugKotlin :sender:compileDebugKotlin :receiver:compileDebugKotlin
+            :jvm-core:compileTestKotlin :android-core:compileDebugKotlin :relay:compileDebugKotlin
       - name: Determine Code Scanning SARIF upload mode
         id: visibility
         env:

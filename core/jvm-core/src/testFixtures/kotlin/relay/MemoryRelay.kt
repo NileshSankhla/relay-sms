@@ -214,11 +214,11 @@ class MemoryRelay(private val now: () -> Long) {
             val key = owner to signal.clientMsgId
             if (key in dedupe) return
             requireCondition(pending.values.count { it.to == signal.to } < 200, 429)
-            val ttlMs = if (signal.kind == SignalKind.MSG) 900_000L else 1_800_000L
+            val ttlMs = if (signal.kind == SignalKind.MSG) 3_600_000L else 1_800_000L
             val rowId = nextId()
             val row = Signal(MailMetadata(rowId, owner, signal.kind.wire), signal.blobHex)
             pending[rowId] = Queued(signal.to, row, t, t + ttlMs)
-            dedupe[key] = t + 7_200_000L
+            dedupe[key] = t + 10_800_000L
             tokens[signal.to]?.let { wakes.add(signal.to to it) }
         }
     }

@@ -88,22 +88,19 @@ jobs:
           python3 tools/reference_vectors.py
           gradle --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
             -PRELAYSMS_VERSION_TAG="$RELAYSMS_VERSION_TAG" \
-            :jvm-core:test :sender:assembleRelease :receiver:assembleRelease
+            :jvm-core:test :relay:testDebugUnitTest :relay:assembleRelease
           python3 tools/check_merged_manifests.py
           python3 tools/check_merged_manifests.py --self-test
 
-      - name: Collect signed release APKs and SHA256SUMS
+      - name: Collect signed release APK and SHA256SUMS
         env:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           mkdir -p dist/release
-          SENDER_APK=$(find apps/sender/build/outputs/apk/release -name '*.apk' | head -n1)
-          RECEIVER_APK=$(find apps/receiver/build/outputs/apk/release -name '*.apk' | head -n1)
-          cp "$SENDER_APK" "dist/release/relaysms-sender-${TAG_NAME}.apk"
-          cp "$RECEIVER_APK" "dist/release/relaysms-receiver-${TAG_NAME}.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "dist/release/relaysms-sender-${TAG_NAME}.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "dist/release/relaysms-receiver-${TAG_NAME}.apk"
-          (cd dist/release && sha256sum "relaysms-sender-${TAG_NAME}.apk" "relaysms-receiver-${TAG_NAME}.apk" > SHA256SUMS.txt)
+          RELAY_APK=$(find apps/relay/build/outputs/apk/release -name '*.apk' | head -n1)
+          cp "$RELAY_APK" "dist/release/relaysms-${TAG_NAME}.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "dist/release/relaysms-${TAG_NAME}.apk"
+          (cd dist/release && sha256sum "relaysms-${TAG_NAME}.apk" > SHA256SUMS.txt)
           cat dist/release/SHA256SUMS.txt
 
       - name: Cleanup signing material immediately after APK signing

@@ -1,0 +1,60 @@
+package `in`.relaysms.v2.config
+
+import android.content.Context
+import `in`.relaysms.v2.storage.writeFileAtomically
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+
+enum class AppMode {
+    UNCONFIGURED,
+    SENDER,
+    RECEIVER
+}
+
+/**
+ * Persists the active device mode ([AppMode.SENDER] or [AppMode.RECEIVER]) atomically under `noBackupFilesDir`.
+ * Defaults fail-closed to [AppMode.UNCONFIGURED] when missing or unreadable.
+ */
+class AndroidRoleStore(
+    context: Context,
+    dirName: String = DEFAULT_DIR_NAME,
+    fileName: String = DEFAULT_FILE_NAME
+) {
+    private val appContext: Context = context.applicationContext ?: context
+    private val rolePath: Path = appContext.noBackupFilesDir.toPath().resolve(dirName).resolve(fileName)
+
+    fun mode(): AppMode = synchronized(ioLock) {
+        if (!Files.isRegularFile(rolePath)) return@synchronized AppMode.UNCONFIGURED
+        return@synchronized runCatching {
+            val raw = String(Files.readAllBytes(rolePath), StandardCharsets.UTF_8).trim()
+            AppMode.entries.firstOrNull { it.name == raw } ?: AppMode.UNCONFIGURED
+        }.getOrDefault(AppMode.UNCONFIGURED)
+    }
+
+    fun setMode(mode: AppMode) {
+        synchronized(ioLock) {
+            if (mode == AppMode.UNCONFIGURED) {
+                Files.deleteIfExists(rolePath)
+                return
+            }
+            writeFileAtomically(
+                target = rolePath,
+                tmpPrefix = "role-",
+                bytes = mode.name.toByteArray(StandardCharsets.UTF_8)
+            )
+        }
+    }
+
+    fun clear() {
+        synchronized(ioLock) {
+            Files.deleteIfExists(rolePath)
+        }
+    }
+
+    companion object {
+        const val DEFAULT_DIR_NAME = "relay_role"
+        const val DEFAULT_FILE_NAME = "app_mode"
+        private val ioLock = Any()
+    }
+}

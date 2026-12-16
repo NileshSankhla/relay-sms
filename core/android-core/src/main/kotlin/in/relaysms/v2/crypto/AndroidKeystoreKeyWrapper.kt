@@ -8,6 +8,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import android.security.keystore.UserNotAuthenticatedException
+import `in`.relaysms.v2.storage.writeFileAtomically
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -15,12 +16,10 @@ import java.io.DataOutputStream
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.CREATE
-import java.nio.file.StandardOpenOption.READ
 import java.nio.file.StandardOpenOption.WRITE
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -104,6 +103,77 @@ internal object KeystoreAesGcmHelper {
         runCatching {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (ks.containsAlias(alias)) ks.deleteEntry(alias)
+        }
+    }
+
+    fun encryptAesGcm(key: SecretKey, aad: ByteArray, plaintext: ByteArray): Pair<ByteArray, ByteArray> {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        cipher.updateAAD(aad)
+        val iv = cipher.iv
+        check(iv.size == 12) { "Unexpected GCM IV length: ${iv.size}" }
+        val ct = cipher.doFinal(plaintext)
+        return iv to ct
+    }
+
+    fun decryptAesGcm(key: SecretKey, aad: ByteArray, iv: ByteArray, ciphertext: ByteArray): ByteArray {
+        check(iv.size == 12) { "Invalid GCM IV length" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+        cipher.updateAAD(aad)
+        return cipher.doFinal(ciphertext)
+    }
+
+    fun sealChecksummedEnvelope(version: Byte, key: SecretKey, aad: ByteArray, body: ByteArray): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256").digest(body)
+        val plain = ByteArray(32 + body.size).apply {
+            digest.copyInto(this, 0)
+            body.copyInto(this, 32)
+        }
+        return try {
+            val (iv, ct) = encryptAesGcm(key, aad, plain)
+            ByteArrayOutputStream(2 + iv.size + ct.size).also { out ->
+                DataOutputStream(out).use { d ->
+                    d.writeByte(version.toInt())
+                    d.writeByte(iv.size)
+                    d.write(iv)
+                    d.write(ct)
+                }
+            }.toByteArray()
+        } finally {
+            plain.fill(0)
+        }
+    }
+
+    fun openChecksummedEnvelope(
+        expectedVersion: Byte,
+        key: SecretKey,
+        aad: ByteArray,
+        wire: ByteArray,
+        contextMessage: String
+    ): ByteArray {
+        val plain = try {
+            DataInputStream(ByteArrayInputStream(wire)).use { d ->
+                check(d.readByte() == expectedVersion) { "Unsupported envelope version" }
+                val ivLen = d.readUnsignedByte()
+                check(ivLen == 12) { "Invalid GCM IV length" }
+                val iv = ByteArray(ivLen).also { d.readFully(it) }
+                val ct = ByteArray(d.available()).also { d.readFully(it) }
+                decryptAesGcm(key, aad, iv, ct)
+            }
+        } catch (t: Throwable) {
+            mapKeystoreThrowable(t, contextMessage)
+        }
+        return try {
+            check(plain.size >= 32) { "Corrupt envelope payload" }
+            val expectedHash = plain.copyOfRange(0, 32)
+            val actualHash = MessageDigest.getInstance("SHA-256").apply {
+                update(plain, 32, plain.size - 32)
+            }.digest()
+            check(MessageDigest.isEqual(expectedHash, actualHash)) { "Envelope checksum mismatch" }
+            plain.copyOfRange(32, plain.size)
+        } finally {
+            plain.fill(0)
         }
     }
 
@@ -461,7 +531,6 @@ class AndroidKeystoreKeyWrapper(
         keyInfo: ActualKeyInfo,
         fallbackUsed: Boolean
     ) {
-        val tmp = Files.createTempFile(dir, "wrap-${keyRole.name.lowercase()}-", ".tmp")
         try {
             cipher.updateAAD(aadFor(peer, keyRole))
             val iv = cipher.iv
@@ -487,15 +556,10 @@ class AndroidKeystoreKeyWrapper(
                     d.write(ciphertext)
                 }
             }.toByteArray()
-            Files.write(tmp, encoded)
-            FileChannel.open(tmp, WRITE).use { it.force(true) }
-            Files.move(tmp, target, ATOMIC_MOVE, REPLACE_EXISTING)
-            FileChannel.open(dir, READ).use { it.force(true) }
+            writeFileAtomically(target, "wrap-${keyRole.name.lowercase()}-", encoded)
         } catch (t: Throwable) {
             KeystoreAesGcmHelper.deleteAliasQuietly(alias)
             KeystoreAesGcmHelper.mapKeystoreThrowable(t, "install ${keyRole.name}")
-        } finally {
-            Files.deleteIfExists(tmp)
         }
     }
 

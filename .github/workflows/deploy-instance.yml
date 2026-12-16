@@ -131,7 +131,7 @@ jobs:
           safe_lit = "'" + email.replace("'", "''") + "'"
           sql = (
               "WITH target AS (SELECT id FROM auth.users WHERE lower(email) = " + safe_lit + " LIMIT 1), "
-              "ins AS (INSERT INTO relay_private.admins (user_id) SELECT id FROM target ON CONFLICT DO NOTHING RETURNING 1) "
+              "ins AS (INSERT INTO relay_private.admins (id) SELECT id FROM target ON CONFLICT DO NOTHING RETURNING 1) "
               "SELECT (SELECT count(*) FROM target)::int AS matched, (SELECT count(*) FROM ins)::int AS inserted;"
           )
           req = urllib.request.Request(

@@ -139,3 +139,72 @@ test('parseGoogleServicesJson and buildSetupBundle generate valid role-specific 
   const qr = encodeQrCode(receiverBundle.json);
   assert(qr.version >= 15 && qr.version <= 25);
 });
+
+test('parseGoogleServicesJson and buildSetupBundle support unified in.relaysms.v2 appId and first-Android-client fallback', () => {
+  const unifiedGs = JSON.stringify({
+    project_info: { project_id: 'unified-proj-1', project_number: '112233445566' },
+    client: [
+      {
+        client_info: {
+          mobilesdk_app_id: '1:112233445566:android:9999888877776666',
+          android_client_info: { package_name: 'in.relaysms.v2' },
+        },
+        api_key: [{ current_key: 'AIzaSyUnifiedPublicKey123456' }],
+      },
+    ],
+  });
+  const fb = parseGoogleServicesJson(unifiedGs);
+  assert.equal(fb.projectId, 'unified-proj-1');
+  assert.equal(fb.senderId, '112233445566');
+  assert.equal(fb.apiKey, 'AIzaSyUnifiedPublicKey123456');
+  assert.equal(fb.appId, '1:112233445566:android:9999888877776666');
+
+  const cfg = sanitizePublicRuntimeConfig({
+    supabaseUrl: 'https://demo.supabase.co',
+    publishableKey: 'sb_publishable_demo_public_key_12345',
+    firebase: fb,
+  });
+  assert(cfg);
+  assert.equal(cfg.firebase?.appId, '1:112233445566:android:9999888877776666');
+  assert.equal(hasFirebaseForRole(cfg, 'sender'), true);
+  assert.equal(hasFirebaseForRole(cfg, 'receiver'), true);
+
+  const senderBundle = buildSetupBundle(cfg, 'sender', 'ab'.repeat(32));
+  const receiverBundle = buildSetupBundle(cfg, 'receiver', 'cd'.repeat(32));
+  assert(senderBundle && receiverBundle);
+  assert.equal(JSON.parse(senderBundle.json).firebaseAppId, fb.appId);
+  assert.equal(JSON.parse(receiverBundle.json).firebaseAppId, fb.appId);
+
+  const b64u = Buffer.from(JSON.stringify(cfg), 'utf8').toString('base64url');
+  const fromHash = parseConfigFromUrlHash(`#c=${b64u}`);
+  assert.equal(fromHash?.firebase?.appId, fb.appId);
+
+  const customClientGs = JSON.stringify({
+    project_info: { project_id: 'custom-proj', project_number: '554433221100' },
+    client: [
+      {
+        client_info: {
+          mobilesdk_app_id: '1:554433221100:android:1212343456567878',
+          android_client_info: { package_name: 'com.custom.relaysms' },
+        },
+        api_key: [{ current_key: 'AIzaSyFallbackClientKey12345' }],
+      },
+    ],
+  });
+  const fallbackFb = parseGoogleServicesJson(customClientGs);
+  assert.equal(fallbackFb.appId, '1:554433221100:android:1212343456567878');
+
+  assert.equal(
+    sanitizePublicRuntimeConfig({
+      supabaseUrl: 'https://demo.supabase.co',
+      publishableKey: 'sb_publishable_demo_public_key_12345',
+      firebase: {
+        projectId: 'p',
+        senderId: '123456',
+        apiKey: 'AIzaSyDemoPublicApiKey123456',
+        appId: 'sb_secret_oops',
+      },
+    }),
+    null,
+  );
+});

@@ -40,8 +40,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "relay-sms"
-include(":jvm-core", ":android-core", ":sender", ":receiver")
+include(":jvm-core", ":android-core", ":relay")
 project(":jvm-core").projectDir = file("core/jvm-core")
 project(":android-core").projectDir = file("core/android-core")
-project(":sender").projectDir = file("apps/sender")
-project(":receiver").projectDir = file("apps/receiver")
+project(":relay").projectDir = file("apps/relay")

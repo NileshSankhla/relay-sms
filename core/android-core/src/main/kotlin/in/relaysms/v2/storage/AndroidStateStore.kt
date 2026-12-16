@@ -12,16 +12,11 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.CREATE
-import java.nio.file.StandardOpenOption.READ
 import java.nio.file.StandardOpenOption.WRITE
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
-import javax.crypto.Cipher
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import relay.KeyMissingException
 import relay.SplitStateMap
 import relay.StateStore
@@ -207,14 +202,8 @@ class AndroidStateStore(
         key: SecretKey = loadExistingStateKey()
     ) {
         val plaintext = encodeMap(kind, counter, values)
-        val tmp = Files.createTempFile(dir, tmpPrefix, ".tmp")
         try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key)
-            cipher.updateAAD(snapshotAad(kind, counter))
-            val iv = cipher.iv
-            check(iv.size == 12)
-            val ct = cipher.doFinal(plaintext)
+            val (iv, ct) = KeystoreAesGcmHelper.encryptAesGcm(key, snapshotAad(kind, counter), plaintext)
             val wire = ByteArrayOutputStream(15 + ct.size).also { out ->
                 DataOutputStream(out).use { d ->
                     d.writeByte(2)
@@ -225,13 +214,9 @@ class AndroidStateStore(
                     d.write(ct)
                 }
             }.toByteArray()
-            Files.write(tmp, wire)
-            FileChannel.open(tmp, WRITE).use { it.force(true) }
-            Files.move(tmp, target, ATOMIC_MOVE, REPLACE_EXISTING)
-            FileChannel.open(dir, READ).use { it.force(true) }
+            writeFileAtomically(target, tmpPrefix, wire)
         } finally {
             plaintext.fill(0)
-            Files.deleteIfExists(tmp)
         }
     }
 
@@ -241,14 +226,8 @@ class AndroidStateStore(
         key: SecretKey = loadExistingHwmKey()
     ) {
         val plain = ByteBuffer.allocate(16).putLong(stateCounter).putLong(outboxCounter).array()
-        val tmp = Files.createTempFile(noBackupRoot, "${storeName}_hwm-", ".tmp")
         try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key)
-            cipher.updateAAD(hwmAad())
-            val iv = cipher.iv
-            check(iv.size == 12)
-            val ct = cipher.doFinal(plain)
+            val (iv, ct) = KeystoreAesGcmHelper.encryptAesGcm(key, hwmAad(), plain)
             val wire = ByteArrayOutputStream(2 + iv.size + ct.size).also { out ->
                 DataOutputStream(out).use { d ->
                     d.writeByte(2)
@@ -257,13 +236,9 @@ class AndroidStateStore(
                     d.write(ct)
                 }
             }.toByteArray()
-            Files.write(tmp, wire)
-            FileChannel.open(tmp, WRITE).use { it.force(true) }
-            Files.move(tmp, hwmPath, ATOMIC_MOVE, REPLACE_EXISTING)
-            FileChannel.open(noBackupRoot, READ).use { it.force(true) }
+            writeFileAtomically(hwmPath, "${storeName}_hwm-", wire)
         } finally {
             plain.fill(0)
-            Files.deleteIfExists(tmp)
         }
     }
 
@@ -276,15 +251,16 @@ class AndroidStateStore(
             check(ivLen == 12)
             val iv = ByteArray(ivLen).also { d.readFully(it) }
             val ct = ByteArray(d.available()).also { d.readFully(it) }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, loadExistingHwmKey(), GCMParameterSpec(128, iv))
-            cipher.updateAAD(hwmAad())
-            val plain = cipher.doFinal(ct)
-            check(plain.size == 16)
-            val buf = ByteBuffer.wrap(plain)
-            val s = buf.long.also { check(it >= 1L) }
-            val o = buf.long.also { check(it >= 1L) }
-            return s to o
+            val plain = KeystoreAesGcmHelper.decryptAesGcm(loadExistingHwmKey(), hwmAad(), iv, ct)
+            return try {
+                check(plain.size == 16)
+                val buf = ByteBuffer.wrap(plain)
+                val s = buf.long.also { check(it >= 1L) }
+                val o = buf.long.also { check(it >= 1L) }
+                s to o
+            } finally {
+                plain.fill(0)
+            }
         }
     }
 
@@ -300,10 +276,12 @@ class AndroidStateStore(
             check(ivLen == 12)
             val iv = ByteArray(ivLen).also { d.readFully(it) }
             val ct = ByteArray(d.available()).also { d.readFully(it) }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, loadExistingStateKey(), GCMParameterSpec(128, iv))
-            cipher.updateAAD(snapshotAad(expectedKind, headerCounter))
-            val plain = cipher.doFinal(ct)
+            val plain = KeystoreAesGcmHelper.decryptAesGcm(
+                loadExistingStateKey(),
+                snapshotAad(expectedKind, headerCounter),
+                iv,
+                ct
+            )
             return try {
                 headerCounter to decodeMap(expectedKind, headerCounter, plain)
             } finally {

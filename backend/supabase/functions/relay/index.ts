@@ -77,5 +77,5 @@ const waker = fcmProject && fcmEmail && fcmKey ? {
   },
 } : null;
 
-Deno.serve(createHandler({ database, waker, verifyAdmin: adminVerifier(jwks, issuer),
+Deno.serve(createHandler({ database, waker, fcmConfigured: Boolean(waker), verifyAdmin: adminVerifier(jwks, issuer),
   adminOrigin: adminOrigin.origin, mount: "/relay" }));

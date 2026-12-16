@@ -16,8 +16,8 @@ async function harness(t) {
   const db = new PGlite({ extensions: { pgcrypto } })
   t.after(() => db.close())
   await db.exec('create role anon;create role authenticated;create role service_role;')
-  for (const f of ['0001_controls', '0003_transfer']) {
-    await db.exec(await readFile(new URL(`../backend/supabase/migrations/20261207${f}.sql`, import.meta.url), 'utf8'))
+  for (const f of ['202612070001_controls', '202612070003_transfer', '202612090001_drop_stale_push_token', '202612120001_invite_and_deploy_fixes']) {
+    await db.exec(await readFile(new URL(`../backend/supabase/migrations/${f}.sql`, import.meta.url), 'utf8'))
   }
   const actors = { S: id(1), R: id(2), R2: id(3) }
   const raw = Object.fromEntries(Object.values(actors).map(x => [x, randomBytes(32)]))

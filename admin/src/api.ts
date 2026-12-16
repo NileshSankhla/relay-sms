@@ -1,10 +1,13 @@
+import { deriveDefaultRelayUrl, normalizeRelayMountUrl } from './instance_store.js';
 import { isValidHex32, isValidHex64, validateHttpsProjectUrl } from './logic.js';
 import { parseJwtClaims } from './session.js';
 import { STRINGS } from './strings.js';
 import type {
   AuditListResponse,
   DeviceRole,
+  DiagnosticCheckItem,
   HealthState,
+  IntegrationDiagnosticReport,
   JwtClaims,
   RegistryResponse,
   Route,
@@ -24,6 +27,374 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
   }
+}
+
+function invokeFetch(fetchImpl: FetchLike, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  // Never invoke browser fetch as a method on a custom object (prevents Window.fetch Illegal invocation).
+  return typeof globalThis.fetch === 'function' && fetchImpl === globalThis.fetch
+    ? globalThis.fetch(input, init)
+    : fetchImpl(input, init);
+}
+
+function resolveRelayBaseUrl(config: RuntimeConfig, validOrigin: string): string {
+  const custom = config.relayUrl ? normalizeRelayMountUrl(config.relayUrl) : null;
+  return custom ?? deriveDefaultRelayUrl(validOrigin);
+}
+
+export interface IntegrationDiagnosticsOptions {
+  config: RuntimeConfig;
+  aal2Token?: string | null | undefined;
+  fetchImpl?: FetchLike;
+  nowMs?: () => number;
+}
+
+export async function runIntegrationDiagnostics(
+  opts: IntegrationDiagnosticsOptions,
+): Promise<IntegrationDiagnosticReport> {
+  const fetchFn = opts.fetchImpl ?? fetch;
+  const nowFn = opts.nowMs ?? (() => Date.now());
+  const validOrigin = validateHttpsProjectUrl(opts.config.supabaseUrl);
+  const publishableKey = opts.config.publishableKey.trim();
+  const checkedAtMs = nowFn();
+
+  const checks: DiagnosticCheckItem[] = [];
+  let edgeReachable = false;
+  let corsOk = false;
+  let authReachable = false;
+  let emailSignupDisabled: boolean | null = null;
+  let adminVerified: boolean | null = null;
+  let fcmConfigured: boolean | null = null;
+  let totalDevices = 0;
+  let pushReadyDevices = 0;
+
+  // 1. Edge reachability & ADMIN_ORIGIN CORS check
+  if (!validOrigin) {
+    checks.push({
+      id: 'edge_health',
+      label: STRINGS.wizard.checks.edgeHealthLabel,
+      status: 'fail',
+      summary: STRINGS.wizard.checks.edgeHealthNoUrl,
+    });
+  } else {
+    const relayBase = resolveRelayBaseUrl(opts.config, validOrigin);
+    try {
+      const healthRes = await invokeFetch(fetchFn, `${relayBase}health`, {
+        method: 'GET',
+        cache: 'no-store',
+        redirect: 'error',
+      });
+      if (healthRes.ok) {
+        const body = (await healthRes.json().catch(() => null)) as { ok?: unknown } | null;
+        if (body && body.ok === true) {
+          edgeReachable = true;
+          corsOk = true;
+          checks.push({
+            id: 'edge_health',
+            label: STRINGS.wizard.checks.edgeHealthLabel,
+            status: 'pass',
+            summary: STRINGS.wizard.checks.edgeHealthOk,
+          });
+        } else {
+          edgeReachable = true;
+          corsOk = true;
+          checks.push({
+            id: 'edge_health',
+            label: STRINGS.wizard.checks.edgeHealthLabel,
+            status: 'fail',
+            summary: STRINGS.errors.unexpectedResponse,
+          });
+        }
+      } else if (healthRes.status === 403) {
+        edgeReachable = true;
+        corsOk = false;
+        checks.push({
+          id: 'edge_health',
+          label: STRINGS.wizard.checks.edgeHealthLabel,
+          status: 'fail',
+          summary: STRINGS.wizard.checks.edgeHealthForbidden,
+          detail: `${STRINGS.health.httpStatusPrefix} 403`,
+        });
+      } else {
+        edgeReachable = false;
+        corsOk = false;
+        checks.push({
+          id: 'edge_health',
+          label: STRINGS.wizard.checks.edgeHealthLabel,
+          status: 'fail',
+          summary: `${STRINGS.wizard.checks.edgeHealthHttpPrefix} ${healthRes.status}`,
+        });
+      }
+    } catch {
+      edgeReachable = false;
+      corsOk = false;
+      checks.push({
+        id: 'edge_health',
+        label: STRINGS.wizard.checks.edgeHealthLabel,
+        status: 'fail',
+        summary: STRINGS.wizard.checks.edgeHealthCorsOrNetwork,
+      });
+    }
+  }
+
+  // 2. Supabase Auth connectivity (/auth/v1/settings)
+  if (!validOrigin) {
+    checks.push({
+      id: 'auth_settings',
+      label: STRINGS.wizard.checks.authLabel,
+      status: 'fail',
+      summary: STRINGS.wizard.checks.edgeHealthNoUrl,
+    });
+  } else if (!publishableKey) {
+    checks.push({
+      id: 'auth_settings',
+      label: STRINGS.wizard.checks.authLabel,
+      status: 'fail',
+      summary: STRINGS.wizard.checks.authNoKey,
+    });
+  } else {
+    try {
+      const authRes = await invokeFetch(fetchFn, `${validOrigin}/auth/v1/settings`, {
+        method: 'GET',
+        headers: { apikey: publishableKey },
+        cache: 'no-store',
+        redirect: 'error',
+      });
+      if (authRes.ok) {
+        authReachable = true;
+        const body = (await authRes.json().catch(() => null)) as { disable_signup?: unknown } | null;
+        if (body && typeof body.disable_signup === 'boolean') {
+          emailSignupDisabled = body.disable_signup;
+        }
+        if (emailSignupDisabled === true) {
+          checks.push({
+            id: 'auth_settings',
+            label: STRINGS.wizard.checks.authLabel,
+            status: 'pass',
+            summary: STRINGS.wizard.checks.authOkDisabled,
+          });
+        } else if (emailSignupDisabled === false) {
+          checks.push({
+            id: 'auth_settings',
+            label: STRINGS.wizard.checks.authLabel,
+            status: 'warn',
+            summary: STRINGS.wizard.checks.authOkSignupEnabled,
+          });
+        } else {
+          checks.push({
+            id: 'auth_settings',
+            label: STRINGS.wizard.checks.authLabel,
+            status: 'pass',
+            summary: STRINGS.wizard.checks.authOkUnknown,
+          });
+        }
+      } else if (authRes.status === 401 || authRes.status === 403) {
+        authReachable = true;
+        checks.push({
+          id: 'auth_settings',
+          label: STRINGS.wizard.checks.authLabel,
+          status: 'fail',
+          summary: STRINGS.wizard.checks.authKeyRejected,
+          detail: `${STRINGS.health.httpStatusPrefix} ${authRes.status}`,
+        });
+      } else {
+        checks.push({
+          id: 'auth_settings',
+          label: STRINGS.wizard.checks.authLabel,
+          status: 'fail',
+          summary: `${STRINGS.wizard.checks.authHttpPrefix} ${authRes.status}`,
+        });
+      }
+    } catch {
+      checks.push({
+        id: 'auth_settings',
+        label: STRINGS.wizard.checks.authLabel,
+        status: 'fail',
+        summary: STRINGS.wizard.checks.authNetworkError,
+      });
+    }
+  }
+
+  // 3..5. Authenticated Admin /v2/admin/registry checks (Admin allowlist + aal2 MFA, Edge FCM secrets, device push tokens)
+  const token = opts.aal2Token?.trim() || null;
+  if (!validOrigin || !token) {
+    checks.push(
+      {
+        id: 'admin_access',
+        label: STRINGS.wizard.checks.adminLabel,
+        status: 'pending',
+        summary: STRINGS.wizard.checks.adminSignInRequired,
+      },
+      {
+        id: 'fcm_secrets',
+        label: STRINGS.wizard.checks.fcmLabel,
+        status: 'pending',
+        summary: STRINGS.wizard.checks.fcmPending,
+      },
+      {
+        id: 'device_push',
+        label: STRINGS.wizard.checks.devicePushLabel,
+        status: 'pending',
+        summary: STRINGS.wizard.checks.devicePushPending,
+      },
+    );
+  } else {
+    const relayBase = resolveRelayBaseUrl(opts.config, validOrigin);
+    try {
+      // Relay Edge /v2/admin/* CORS permits ONLY Authorization + Content-Type (never apikey).
+      const regRes = await invokeFetch(fetchFn, `${relayBase}v2/admin/registry`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: '{}',
+        cache: 'no-store',
+        redirect: 'error',
+      });
+      if (regRes.ok) {
+        const regBody = (await regRes.json().catch(() => null)) as RegistryResponse | null;
+        if (regBody && Array.isArray(regBody.installations) && Array.isArray(regBody.routes)) {
+          adminVerified = true;
+          checks.push({
+            id: 'admin_access',
+            label: STRINGS.wizard.checks.adminLabel,
+            status: 'pass',
+            summary: STRINGS.wizard.checks.adminOk,
+          });
+
+          if (typeof regBody.fcm_configured === 'boolean') {
+            fcmConfigured = regBody.fcm_configured;
+            checks.push({
+              id: 'fcm_secrets',
+              label: STRINGS.wizard.checks.fcmLabel,
+              status: fcmConfigured ? 'pass' : 'warn',
+              summary: fcmConfigured
+                ? STRINGS.wizard.checks.fcmConfigured
+                : STRINGS.wizard.checks.fcmMissing,
+            });
+          } else {
+            checks.push({
+              id: 'fcm_secrets',
+              label: STRINGS.wizard.checks.fcmLabel,
+              status: 'warn',
+              summary: STRINGS.wizard.checks.fcmUnknown,
+            });
+          }
+
+          const activeDevices = regBody.installations.filter((d) => !d.revoked);
+          totalDevices = activeDevices.length;
+          pushReadyDevices = activeDevices.filter((d) => d.has_push_token === true).length;
+          if (totalDevices === 0) {
+            checks.push({
+              id: 'device_push',
+              label: STRINGS.wizard.checks.devicePushLabel,
+              status: 'pending',
+              summary: STRINGS.wizard.checks.devicePushNone,
+            });
+          } else if (pushReadyDevices === totalDevices) {
+            checks.push({
+              id: 'device_push',
+              label: STRINGS.wizard.checks.devicePushLabel,
+              status: 'pass',
+              summary: `${pushReadyDevices}/${totalDevices} ${STRINGS.wizard.checks.devicePushAllReadySuffix}`,
+            });
+          } else {
+            checks.push({
+              id: 'device_push',
+              label: STRINGS.wizard.checks.devicePushLabel,
+              status: 'warn',
+              summary: `${pushReadyDevices}/${totalDevices} ${STRINGS.wizard.checks.devicePushPartialSuffix}`,
+            });
+          }
+        } else {
+          adminVerified = false;
+          checks.push(
+            {
+              id: 'admin_access',
+              label: STRINGS.wizard.checks.adminLabel,
+              status: 'fail',
+              summary: STRINGS.errors.unexpectedResponse,
+            },
+            {
+              id: 'fcm_secrets',
+              label: STRINGS.wizard.checks.fcmLabel,
+              status: 'pending',
+              summary: STRINGS.wizard.checks.fcmPending,
+            },
+            {
+              id: 'device_push',
+              label: STRINGS.wizard.checks.devicePushLabel,
+              status: 'pending',
+              summary: STRINGS.wizard.checks.devicePushPending,
+            },
+          );
+        }
+      } else {
+        adminVerified = false;
+        const summary =
+          regRes.status === 401
+            ? STRINGS.wizard.checks.adminRejected401
+            : regRes.status === 403
+              ? STRINGS.wizard.checks.adminRejected403
+              : `${STRINGS.errors.requestFailed} (${STRINGS.health.httpStatusPrefix} ${regRes.status})`;
+        checks.push(
+          {
+            id: 'admin_access',
+            label: STRINGS.wizard.checks.adminLabel,
+            status: 'fail',
+            summary,
+          },
+          {
+            id: 'fcm_secrets',
+            label: STRINGS.wizard.checks.fcmLabel,
+            status: 'pending',
+            summary: STRINGS.wizard.checks.fcmPending,
+          },
+          {
+            id: 'device_push',
+            label: STRINGS.wizard.checks.devicePushLabel,
+            status: 'pending',
+            summary: STRINGS.wizard.checks.devicePushPending,
+          },
+        );
+      }
+    } catch {
+      adminVerified = false;
+      checks.push(
+        {
+          id: 'admin_access',
+          label: STRINGS.wizard.checks.adminLabel,
+          status: 'fail',
+          summary: STRINGS.wizard.checks.adminNetworkError,
+        },
+        {
+          id: 'fcm_secrets',
+          label: STRINGS.wizard.checks.fcmLabel,
+          status: 'pending',
+          summary: STRINGS.wizard.checks.fcmPending,
+        },
+        {
+          id: 'device_push',
+          label: STRINGS.wizard.checks.devicePushLabel,
+          status: 'pending',
+          summary: STRINGS.wizard.checks.devicePushPending,
+        },
+      );
+    }
+  }
+
+  return {
+    checkedAtMs,
+    edgeReachable,
+    corsOk,
+    authReachable,
+    emailSignupDisabled,
+    adminVerified,
+    fcmConfigured,
+    totalDevices,
+    pushReadyDevices,
+    checks,
+  };
 }
 
 export async function loadRuntimeConfig(fetchImpl: FetchLike = fetch): Promise<ServerConfigPayload | null> {
@@ -51,11 +422,7 @@ export class RelayAdminApi {
 
   constructor(getConfig: () => RuntimeConfig, fetchImpl: FetchLike = fetch) {
     this.getConfig = getConfig;
-    // Never invoke browser fetch as a method on `this` (throws Window.fetch Illegal invocation).
-    this.fetchImpl = (input, init) =>
-      typeof globalThis.fetch === 'function' && fetchImpl === globalThis.fetch
-        ? globalThis.fetch(input, init)
-        : fetchImpl(input, init);
+    this.fetchImpl = (input, init) => invokeFetch(fetchImpl, input, init);
   }
 
   private requireValidConfig(): RuntimeConfig {
@@ -68,7 +435,11 @@ export class RelayAdminApi {
     if (!key) {
       throw new ApiError(STRINGS.config.keyRequiredError, 0);
     }
-    return { supabaseUrl: validOrigin, publishableKey: key };
+    return {
+      supabaseUrl: validOrigin,
+      publishableKey: key,
+      relayUrl: resolveRelayBaseUrl(cfg, validOrigin),
+    };
   }
 
   private async authRequest<T>(
@@ -125,10 +496,12 @@ export class RelayAdminApi {
 
   private async relayPost<T>(path: string, aal2Token: string, body: unknown): Promise<T> {
     const cfg = this.requireValidConfig();
+    const relayBase = cfg.relayUrl ?? `${cfg.supabaseUrl}/functions/v1/relay/`;
+    const cleanPath = path.startsWith('/') ? path.slice(1) : path;
     let res: Response;
     try {
       // Relay Edge /v2/admin/* CORS allows ONLY Authorization and Content-Type (never apikey).
-      res = await this.fetchImpl(`${cfg.supabaseUrl}/functions/v1/relay${path}`, {
+      res = await this.fetchImpl(`${relayBase}${cleanPath}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -316,8 +689,9 @@ export class RelayAdminApi {
       };
     }
 
+    const relayBase = resolveRelayBaseUrl(cfg, validOrigin);
     try {
-      const res = await this.fetchImpl(`${validOrigin}/functions/v1/relay/health`, {
+      const res = await this.fetchImpl(`${relayBase}health`, {
         method: 'GET',
         cache: 'no-store',
         redirect: 'error',
@@ -351,6 +725,14 @@ export class RelayAdminApi {
         detail: null,
       };
     }
+  }
+
+  async checkIntegrationStatus(aal2Token?: string | null): Promise<IntegrationDiagnosticReport> {
+    return runIntegrationDiagnostics({
+      config: this.getConfig(),
+      aal2Token,
+      fetchImpl: this.fetchImpl,
+    });
   }
 
   async fetchRegistry(aal2Token: string): Promise<RegistryResponse> {

@@ -59,24 +59,42 @@ class DeviceApiTest {
         }
     }
 
-    @Test fun msgExpiresAt15MinutesWhileWindowAndAckExpireAt30Minutes() {
+    @Test fun msgExpiresAt60MinutesWhileWindowAndAckExpireAt30Minutes() {
         val f = PairingFixture()
         f.approve()
         f.sender.send(SignalRequest(f.receiverId,SignalKind.MSG,id(1),blob("msg").hex()))
         f.sender.send(SignalRequest(f.receiverId,SignalKind.ACK,id(2),blob("ack").hex()))
         f.receiver.send(SignalRequest(f.senderId,SignalKind.WINDOW,id(3),blob("open").hex()))
-        f.now += 899_999
+        f.now += 1_799_999 // 1 ms before 30m: all blobs live
         assertEquals(2,f.receiver.list().blobs.size)
         assertEquals(1,f.sender.list().blobs.size)
-        f.now += 1 // 900_000 ms elapsed: msg expired, ack & window live
-        assertEquals(listOf("ack"),f.receiver.list().blobs.map { it.kind })
-        assertEquals(listOf("window"),f.sender.list().blobs.map { it.kind })
-        f.now += 899_999 // 1_799_999 ms elapsed
-        assertEquals(1,f.receiver.list().blobs.size)
-        assertEquals(1,f.sender.list().blobs.size)
-        f.now += 1 // 1_800_000 ms elapsed: all expired
+        f.now += 1 // 1_800_000 ms (30m) elapsed: window & ack expired, msg still live
+        assertEquals(listOf("msg"),f.receiver.list().blobs.map { it.kind })
+        assertTrue(f.sender.list().blobs.isEmpty())
+        f.now += 1_799_999 // 3_599_999 ms elapsed (1 ms before 60m): msg still live
+        assertEquals(listOf("msg"),f.receiver.list().blobs.map { it.kind })
+        f.now += 1 // 3_600_000 ms (60m) elapsed: all expired
         assertTrue(f.receiver.list().blobs.isEmpty())
         assertTrue(f.sender.list().blobs.isEmpty())
+    }
+
+    @Test fun dedupePersistsFor3HoursAcrossMsgAndWindowExpiry() {
+        val f = PairingFixture()
+        f.approve()
+        val req = SignalRequest(f.receiverId,SignalKind.MSG,id(99),blob("msg").hex())
+        f.sender.send(req)
+        val row = f.receiver.list().blobs.single()
+        f.receiver.ack(row.id)
+
+        f.now += 10_799_999L // 1 ms before 3h dedupe TTL
+        f.relay.cleanup()
+        f.sender.send(req)
+        assertTrue(f.receiver.list().blobs.isEmpty())
+
+        f.now += 1L // 10_800_000 ms (3h) elapsed
+        f.relay.cleanup()
+        f.sender.send(req)
+        assertEquals(1,f.receiver.list().blobs.size)
     }
 
     @Test fun recipientCapAndCleanupFreeCapacity() {

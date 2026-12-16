@@ -1,27 +1,38 @@
 #!/usr/bin/env node
 /**
  * Stage 4c-R T2 & T3 (hosted stale FCM token) live end-to-end synthetic sender driver.
- * Drives a real Android Play Store emulator running `in.relaysms.v2.receiver` (debug) against
+ * Drives a real Android Play Store emulator running `in.relaysms.v2` (debug, Receiver mode) against
  * the hosted Supabase staging relay (`<staging-project-ref>`) and real Google FCM push.
  *
  * Usage:
- *   node tools/t2_synthetic_sender.mjs --ref <staging-project-ref>
+ *   node tools/t2_synthetic_sender.mjs --ref <staging-project-ref> [--google-services path/to/google-services.json]
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import dns from 'node:dns'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import https from 'node:https'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-dns.setDefaultResultOrder('ipv4first')
+import { extractGoogleServicesConfig } from './setup_wizard.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
 const ADB = process.env.ADB_BIN || `${process.env.HOME}/Android/Sdk/platform-tools/adb`
 const SERIAL = process.env.ANDROID_SERIAL || 'emulator-5554'
+
+export function isMainModule(metaUrl, entryArg = process.argv[1]) {
+  if (!entryArg) return false
+  const selfPath = fileURLToPath(metaUrl)
+  try {
+    return realpathSync(entryArg) === realpathSync(selfPath)
+  } catch {
+    return path.resolve(entryArg) === path.resolve(selfPath)
+  }
+}
+
 function resolveSupabaseCli() {
   if (process.env.SUPABASE_CLI) return process.env.SUPABASE_CLI
   try {
@@ -36,21 +47,88 @@ function resolveSupabaseCli() {
   }
   return 'supabase'
 }
-const SUPABASE_CLI = resolveSupabaseCli()
 const ADMIN_ORIGIN = 'https://admin.relaysms.invalid'
-const PKG = 'in.relaysms.v2.receiver'
+const PKG = 'in.relaysms.v2'
 
 const randHex = (n) => randomBytes(n).toString('hex')
 const sha256Hex = (buf) => createHash('sha256').update(buf).digest('hex')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-function parseArgs(argv) {
-  const out = { ref: null }
+export function parseArgs(argv) {
+  const out = {
+    ref: null,
+    googleServices: null,
+    firebaseApiKey: null,
+    firebaseAppId: null,
+    firebaseSenderId: null,
+    firebaseProjectId: null,
+  }
+  const flagValue = (idx, eqIdx, arg) => {
+    const val = eqIdx > 0 ? arg.slice(eqIdx + 1) : argv[idx + 1]
+    if (!val || val.startsWith('--')) throw Error(`Missing value for ${eqIdx > 0 ? arg.slice(0, eqIdx) : arg}`)
+    return { val, advance: eqIdx > 0 ? 0 : 1 }
+  }
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--ref') out.ref = argv[++i]
-    else throw Error(`Unknown arg: ${argv[i]}`)
+    const arg = argv[i]
+    const eqIdx = arg.indexOf('=')
+    const flag = eqIdx > 0 ? arg.slice(0, eqIdx) : arg
+    if (flag === '--ref') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.ref = val; i += advance
+    } else if (flag === '--google-services') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.googleServices = val; i += advance
+    } else if (flag === '--firebase-api-key') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.firebaseApiKey = val; i += advance
+    } else if (flag === '--firebase-app-id') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.firebaseAppId = val; i += advance
+    } else if (flag === '--firebase-sender-id') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.firebaseSenderId = val; i += advance
+    } else if (flag === '--firebase-project-id') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.firebaseProjectId = val; i += advance
+    } else {
+      throw Error(`Unknown arg: ${arg}`)
+    }
   }
   return out
+}
+
+export function resolveFirebaseConfig(args = {}, env = process.env, rootDir = ROOT) {
+  let apiKey = (args.firebaseApiKey || env.FIREBASE_API_KEY || '').trim()
+  let appId = (args.firebaseAppId || env.FIREBASE_APP_ID || '').trim()
+  let senderId = (args.firebaseSenderId || env.FIREBASE_SENDER_ID || '').trim()
+  let projectId = (args.firebaseProjectId || env.FIREBASE_PROJECT_ID || '').trim()
+
+  const explicitGs = (args.googleServices || env.GOOGLE_SERVICES_JSON || '').trim()
+  const defaultGs = path.join(rootDir, 'google-services.json')
+  const gsPath = explicitGs ? path.resolve(explicitGs) : (existsSync(defaultGs) ? defaultGs : null)
+  if (gsPath) {
+    if (!existsSync(gsPath)) {
+      throw Error(`google-services.json not found: ${gsPath}`)
+    }
+    const parsed = extractGoogleServicesConfig(readFileSync(gsPath, 'utf8'))
+    apiKey = apiKey || parsed.apiKey || ''
+    appId = appId || parsed.appId || parsed.receiverAppId || parsed.senderAppId || ''
+    senderId = senderId || parsed.senderId || ''
+    projectId = projectId || parsed.projectId || ''
+  }
+
+  const localAdminPath = path.join(rootDir, 'admin', 'config.local.json')
+  if ((!apiKey || !appId || !senderId || !projectId) && existsSync(localAdminPath)) {
+    const localCfg = JSON.parse(readFileSync(localAdminPath, 'utf8'))
+    const fb = localCfg?.firebase || {}
+    apiKey = apiKey || String(fb.apiKey || '').trim()
+    appId = appId || String(fb.appId || fb.receiverAppId || fb.senderAppId || '').trim()
+    senderId = senderId || String(fb.senderId || '').trim()
+    projectId = projectId || String(fb.projectId || '').trim()
+  }
+
+  if (!apiKey && !appId && !senderId && !projectId) return null
+  if (!apiKey || !appId || !senderId || !projectId) {
+    throw Error(
+      'Incomplete Firebase configuration: provide all of firebaseApiKey, firebaseAppId, firebaseSenderId, and firebaseProjectId ' +
+        '(or pass --google-services <path>)',
+    )
+  }
+  return { apiKey, appId, senderId, projectId }
 }
 
 function generateTotp(base32Secret, stepSeconds = 30, digits = 6) {
@@ -111,26 +189,44 @@ function adbShell(cmd, opts = {}) {
 function uiDump() {
   adbShell('uiautomator dump /data/local/tmp/t2_uidump.xml', { allowFail: true })
   return adbShell('cat /data/local/tmp/t2_uidump.xml', { allowFail: true })
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
+    .replace(/&(amp|quot|apos|lt|gt);/g, (entity, name) => ({
+      amp: '&',
+      quot: '"',
+      apos: "'",
+      lt: '<',
+      gt: '>',
+    })[name])
+}
+
+export function findUiNodeBounds(xml, patternOrPredicate, { exact = false, preferLast = false } = {}) {
+  const nodes = xml.match(/<node [^>]+>/g) || []
+  let matched = null
+  for (const n of nodes) {
+    let isMatch = false
+    if (patternOrPredicate instanceof RegExp) {
+      if (patternOrPredicate.global || patternOrPredicate.sticky) patternOrPredicate.lastIndex = 0
+      isMatch = patternOrPredicate.test(n)
+    } else if (typeof patternOrPredicate === 'string') {
+      const textMatch = n.match(/\btext="([^"]*)"/)
+      const nodeText = textMatch ? textMatch[1] : ''
+      isMatch = exact
+        ? nodeText === patternOrPredicate
+        : nodeText.toLowerCase().includes(patternOrPredicate.toLowerCase())
+    }
+    if (!isMatch) continue
+    const m = n.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+    if (m) {
+      const cx = Math.floor((Number(m[1]) + Number(m[3])) / 2)
+      const cy = Math.floor((Number(m[2]) + Number(m[4])) / 2)
+      if (!preferLast) return [cx, cy]
+      matched = [cx, cy]
+    }
+  }
+  return matched
 }
 
 function findBoundsCenter(xml, predicateRe) {
-  const nodes = xml.match(/<node [^>]+>/g) || []
-  for (const n of nodes) {
-    if (predicateRe.test(n)) {
-      const m = n.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
-      if (m) {
-        const cx = Math.floor((Number(m[1]) + Number(m[3])) / 2)
-        const cy = Math.floor((Number(m[2]) + Number(m[4])) / 2)
-        return [cx, cy]
-      }
-    }
-  }
-  return null
+  return findUiNodeBounds(xml, predicateRe)
 }
 
 async function touchFingerOnPrompt(fingerId = 1) {
@@ -143,12 +239,11 @@ function hideImeIfOpen() {
   adbShell('if dumpsys input_method | grep -q mInputShown=true; then input keyevent 4; fi', { allowFail: true })
 }
 
-async function tapText(pattern, { timeoutMs = 12_000, scrollIfNeeded = false } = {}) {
-  const re = pattern instanceof RegExp ? pattern : new RegExp(`text="[^"]*${pattern}[^"]*"`, 'i')
+async function tapText(pattern, { timeoutMs = 12_000, scrollIfNeeded = false, exact = false, preferLast = false } = {}) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     const xml = uiDump()
-    const pt = findBoundsCenter(xml, re)
+    const pt = findUiNodeBounds(xml, pattern, { exact, preferLast })
     if (pt) {
       adbShell(`input tap ${pt[0]} ${pt[1]}`)
       await sleep(500)
@@ -160,7 +255,11 @@ async function tapText(pattern, { timeoutMs = 12_000, scrollIfNeeded = false } =
     }
     await sleep(600)
   }
-  throw Error(`UI element matching ${re} not found within ${timeoutMs}ms`)
+  throw Error(`UI element matching ${String(pattern)} (exact=${exact}) not found within ${timeoutMs}ms`)
+}
+
+async function tapExactText(label, opts = {}) {
+  return tapText(label, { ...opts, exact: true })
 }
 
 async function waitUiContains(substr, timeoutMs = 15_000) {
@@ -247,9 +346,9 @@ function parseKeyVals(line) {
   return out
 }
 
-function makeSupabaseRunner(ref) {
+function makeSupabaseRunner(ref, supabaseCli = resolveSupabaseCli()) {
   function fetchApiKeys() {
-    const out = execFileSync(SUPABASE_CLI, ['projects', 'api-keys', `--remote=${ref}`, '--reveal', '-o', 'json'], {
+    const out = execFileSync(supabaseCli, ['projects', 'api-keys', `--remote=${ref}`, '--reveal', '-o', 'json'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 2 * 1024 * 1024,
@@ -262,7 +361,7 @@ function makeSupabaseRunner(ref) {
   }
   function runSql(sql, { readOnly = false } = {}) {
     const args = ['db', 'query', `--remote=${ref}`, '-o', 'json', readOnly ? '--read-only' : '--yes', sql]
-    const out = execFileSync(SUPABASE_CLI, args, {
+    const out = execFileSync(supabaseCli, args, {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 4 * 1024 * 1024,
@@ -325,6 +424,7 @@ async function httpJson(url, { method = 'POST', headers = {}, body } = {}) {
 }
 
 async function main() {
+  dns.setDefaultResultOrder('ipv4first')
   const args = parseArgs(process.argv.slice(2))
   const allowlist = JSON.parse(await readFile(path.join(ROOT, 'tools/staging-allowlist.json'), 'utf8'))
   if (!args.ref || !allowlist.allowedStagingRefs?.includes(args.ref)) {
@@ -422,11 +522,37 @@ async function main() {
     createdDeviceIds.push(s1Id)
     const s1Keys = sodiumCli('keygen')
 
-    // 3. Create Receiver invite & reset emulator app state cleanly
+    // 3. Create Receiver invite & seed InstanceConfig + reset emulator app state cleanly
     const emuLabel = 'EmuA35-T2-' + randHex(3)
     const rInv = await postAdmin('/v2/admin/create-invite', adminJwt, { role: 'receiver', label: emuLabel, ttl_minutes: 30 })
     assert.equal(rInv.status, 200)
     createdInviteHashes.push(sha256Hex(Buffer.from(rInv.json.invite, 'hex')))
+
+    // Seed InstanceConfig BEFORE reset: configure_instance sets AppMode.RECEIVER, and reset restores
+    // AppMode.UNCONFIGURED while keeping relay_config/instance_config.json intact so Step 1's Enroll button is enabled.
+    const firebaseConfig = resolveFirebaseConfig(args)
+    if (firebaseConfig) {
+      await probe('configure_instance', {
+        relay_url: `${relayUrl}/`,
+        supabase_url: baseUrl,
+        supabase_key: publishableKey,
+        firebase_api_key: firebaseConfig.apiKey,
+        firebase_app_id: firebaseConfig.appId,
+        firebase_sender_id: firebaseConfig.senderId,
+        firebase_project_id: firebaseConfig.projectId,
+      }, 'T2_CONFIG_OK')
+    } else {
+      const existingCfg = adbShell(
+        `run-as ${PKG} ls no_backup/relay_config/instance_config.json >/dev/null 2>&1 && echo YES || true`,
+        { allowFail: true },
+      )
+      if (!existingCfg.includes('YES')) {
+        throw Error(
+          'Missing InstanceConfig on clean install: pass --google-services <path> ' +
+            '(or GOOGLE_SERVICES_JSON / FIREBASE_API_KEY, FIREBASE_APP_ID, FIREBASE_SENDER_ID, FIREBASE_PROJECT_ID)',
+        )
+      }
+    }
 
     await probe('reset', {}, 'T2_RESET_OK')
     adbShell(`am force-stop ${PKG}`, { allowFail: true })
@@ -439,14 +565,15 @@ async function main() {
 
     await check('T2 Step 1: Enroll real emulator receiver with Option B biometric & real FCM token', async () => {
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await waitUiContains('Set Up Receiver')
-      await tapText(/Device name/i)
+      await waitUiContains('Set Up Relay SMS')
+      await tapText('Receiver Phone')
+      await tapText(/Phone name/i)
       adbShell('input text Pixel10a-T2')
       hideImeIfOpen()
-      await tapText(/One-time invite code/i)
+      await tapText(/One-time invite token/i)
       adbShell(`input text ${rInv.json.invite}`)
       hideImeIfOpen()
-      await tapText('Enroll & Create Keys')
+      await tapExactText('Enroll Receiver with Biometric', { scrollIfNeeded: true })
       await touchFingerOnPrompt(1)
 
       let st = null
@@ -501,9 +628,9 @@ async function main() {
 
       // Bring MainActivity back to Pair tab and tap confirm button
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Pair')
+      await tapExactText('Pair')
       await waitUiContains('Verify In Person')
-      await tapText('Fingerprints Match — Confirm', { scrollIfNeeded: true })
+      await tapExactText('Safety Codes Match — Confirm', { scrollIfNeeded: true })
       await waitUiContains('Paired and confirmed')
 
       // Synthetic sender confirms + admin approves route on hosted relay
@@ -523,7 +650,7 @@ async function main() {
         receiver_fp: rKeys.fp,
       })
       assert.equal(adm.status, 200)
-      await tapText('Done')
+      await tapExactText('Done')
       return `paired route ${s1Id.slice(0, 8)} -> ${rId.slice(0, 8)} active`
     })
 
@@ -532,14 +659,14 @@ async function main() {
     let baselineWakes = 0
 
     await check('T2 Step 3: Receiver opens 5m window (Option B biometric + ForegroundService) & synthetic sender verifies + acks', async () => {
-      await tapText('Consent')
+      await tapExactText('Windows')
       await waitUiContains('Window CLOSED')
-      await tapText('5 min')
+      await tapExactText('5 min')
       await touchFingerOnPrompt(1)
       await waitUiContains('Window OPEN')
 
       // Confirm ForegroundService running on emulator
-      const svcs = adbShell(`dumpsys activity services ${PKG}/.WindowForegroundService`)
+      const svcs = adbShell(`dumpsys activity services ${PKG}/.receiver.WindowForegroundService`)
       assert(svcs.includes('WindowForegroundService'), 'WindowForegroundService not active while window open')
 
       // Sender polls hosted /v2/mailbox/list until window blob appears
@@ -649,6 +776,7 @@ async function main() {
       const sent = await sendSyntheticMsg('T2-OTP-112233')
       assert.equal(sent.res.status, 200)
       firstBlobHex = sent.blobHex
+      await tapExactText('Feed')
       await waitUiContains('T2-OTP-112233', 20_000)
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected real FCM wake count > ${baselineWakes}, got ${st.wakes}`)
@@ -656,8 +784,8 @@ async function main() {
       baselineWakes = Number(st.wakes)
       baselineDelivered = Number(st.delivered)
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Clear Now')
-      await waitUiContains('No verification code currently in memory')
+      await tapExactText('Clear All')
+      await waitUiContains('No relayed SMS yet')
       return `fcmWakes=${st.wakes} delivered=${baselineDelivered} code displayed & cleared`
     })
 
@@ -671,6 +799,7 @@ async function main() {
       assert.equal(rep.status, 200)
       const st = await assertRejectedIncrease('Replay')
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapExactText('Feed')
       const xml = uiDump()
       assert(!xml.includes('T2-OTP-112233'), 'Replayed code appeared in UI!')
       return `rejected=${st.rejected}`
@@ -681,6 +810,7 @@ async function main() {
       assert.equal(tamp.res.status, 200)
       const st = await assertRejectedIncrease('Tampered')
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapExactText('Feed')
       assert(!uiDump().includes('T2-TAMPER-0000'))
       return `rejected=${st.rejected}`
     })
@@ -696,11 +826,11 @@ async function main() {
       const deadline = Date.now() + 35_000
       while (Date.now() < deadline) {
         notifDump = adbShell('dumpsys notification --noredact || dumpsys notification', { allowFail: true })
-        if (notifDump.includes(PKG) && notifDump.includes('Verification code ready')) break
+        if (notifDump.includes(PKG) && notifDump.includes('Relayed SMS ready')) break
         await sleep(1000)
       }
-      if (!notifDump.includes('Verification code ready')) {
-        const fgs = adbShell(`dumpsys activity services ${PKG}/.WindowForegroundService`, { allowFail: true })
+      if (!notifDump.includes('Relayed SMS ready')) {
+        const fgs = adbShell(`dumpsys activity services ${PKG}/.receiver.WindowForegroundService`, { allowFail: true })
         const mb = runSql(`select id, kind, length(blob) as blen from relay_private.mailbox where dst='${rId}';`, { readOnly: true })
         const stDbg = await probe('dump_status', {}, 'T2_STATUS').catch((e) => String(e))
         throw Error(`Background FCM wake did not post generic notification; st=[${stDbg}] mailbox=${JSON.stringify(mb)} fgs=${fgs.slice(0, 260)}`)
@@ -709,8 +839,9 @@ async function main() {
       assert(!notifDump.includes('SECRET-SENDER'), 'Sender address leaked into Notification dump!')
 
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapExactText('Feed')
       await waitUiContains('T2-BG-334455', 10_000)
-      await tapText('Clear Now')
+      await tapExactText('Clear All')
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected background fcmWakes > ${baselineWakes}, got ${st.wakes}`)
       baselineWakes = Number(st.wakes)
@@ -722,7 +853,7 @@ async function main() {
       adbShell('input keyevent 3') // HOME -> background before killing process
       await sleep(1200)
       const beforeNotif = adbShell('dumpsys notification --noredact || dumpsys notification', { allowFail: true })
-      assert(beforeNotif.includes('Consent window open'), 'Expected active Consent window open notification before kill')
+      assert(beforeNotif.includes('Relay consent window open'), 'Expected active Relay consent window open notification before kill')
       const oldPid = adbShell(`pidof -s ${PKG}`, { allowFail: true }).trim()
       assert(oldPid, 'Expected live receiver PID before kill')
 
@@ -730,7 +861,7 @@ async function main() {
       adbShell(`run-as ${PKG} kill -9 ${oldPid}`)
       await sleep(800)
       const afterKillNotif = adbShell('dumpsys notification --noredact || dumpsys notification', { allowFail: true })
-      assert(!afterKillNotif.includes('Consent window open'), 'Window notification still present immediately after process death!')
+      assert(!afterKillNotif.includes('Relay consent window open'), 'Window notification still present immediately after process death!')
 
       // Send high-priority FCM wake via hosted relay while process is dead.
       const wakeMsg = await sendSyntheticMsg('T2-FIX3-445566', { addr: 'FIX3-PUSH' })
@@ -740,11 +871,11 @@ async function main() {
       const deadlineNotif = Date.now() + 35_000
       while (Date.now() < deadlineNotif) {
         notifRestored = adbShell('dumpsys notification --noredact || dumpsys notification', { allowFail: true })
-        if (notifRestored.includes('Consent window open') && notifRestored.includes('Verification code ready')) break
+        if (notifRestored.includes('Relay consent window open') && notifRestored.includes('Relayed SMS ready')) break
         await sleep(800)
       }
-      assert(notifRestored.includes('Consent window open'), 'Window indicator notification did not return after FCM wake!')
-      assert(notifRestored.includes('Verification code ready'), 'Code notification did not arrive after FCM wake!')
+      assert(notifRestored.includes('Relay consent window open'), 'Window indicator notification did not return after FCM wake!')
+      assert(notifRestored.includes('Relayed SMS ready'), 'Code notification did not arrive after FCM wake!')
 
       // Prove restored 15-second WindowForegroundService poll ticks on the revived PID.
       let pollLog = ''
@@ -760,8 +891,9 @@ async function main() {
 
       // Clear delivered code & sync new in-process counters before Case 5.
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapExactText('Feed')
       await waitUiContains('T2-FIX3-445566', 10_000)
-      await tapText('Clear Now')
+      await tapExactText('Clear All')
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) >= 1, `Expected revived process fcmWakes >= 1, got ${st.wakes}`)
       assert(Number(st.open) === 1, `Expected revived process open=1, got ${st.open}`)
@@ -783,11 +915,11 @@ async function main() {
       const deadline = Date.now() + 45_000
       while (Date.now() < deadline) {
         notifDump = adbShell('dumpsys notification --noredact || dumpsys notification', { allowFail: true })
-        if (notifDump.includes(PKG) && notifDump.includes('Verification code ready')) break
+        if (notifDump.includes(PKG) && notifDump.includes('Relayed SMS ready')) break
         await sleep(1000)
       }
-      if (!notifDump.includes('Verification code ready')) {
-        const fgs = adbShell(`dumpsys activity services ${PKG}/.WindowForegroundService`, { allowFail: true })
+      if (!notifDump.includes('Relayed SMS ready')) {
+        const fgs = adbShell(`dumpsys activity services ${PKG}/.receiver.WindowForegroundService`, { allowFail: true })
         const mb = runSql(`select id, kind, length(blob) as blen from relay_private.mailbox where dst='${rId}';`, { readOnly: true })
         const stDbg = await probe('dump_status', {}, 'T2_STATUS').catch((e) => String(e))
         throw Error(`Locked-screen FCM wake did not decrypt & post generic alert; st=[${stDbg}] mailbox=${JSON.stringify(mb)} fgs=${fgs.slice(0, 260)}`)
@@ -797,8 +929,9 @@ async function main() {
 
       await unlockWithPin()
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapExactText('Feed')
       await waitUiContains('T2-LOCK-556677', 10_000)
-      await tapText('Clear Now')
+      await tapExactText('Clear All')
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected locked-screen fcmWakes > ${baselineWakes}, got ${st.wakes}`)
       baselineWakes = Number(st.wakes)
@@ -816,6 +949,7 @@ async function main() {
       assert.equal(exp.res.status, 200)
       const sy = await assertRejectedIncrease('Expired')
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapExactText('Feed')
       assert(!uiDump().includes('T2-EXP-778899'))
       return `rejected=${sy.rejected}`
     })
@@ -823,8 +957,8 @@ async function main() {
     await check('T2 Case 7: Message created after explicit Close button is rejected & never shown', async () => {
       await unlockWithPin()
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Consent')
-      await tapText('5 min')
+      await tapExactText('Windows')
+      await tapExactText('5 min')
       await touchFingerOnPrompt(1)
       await waitUiContains('Window OPEN')
 
@@ -845,7 +979,7 @@ async function main() {
       ])
       await postRelay('/v2/mailbox/ack', s1Bearer, { id: win2Meta.id })
 
-      await tapText('CLOSE WINDOW NOW', { scrollIfNeeded: true })
+      await tapExactText('Close / Pause Now', { scrollIfNeeded: true })
       await touchFingerOnPrompt(1)
       await waitUiContains('Window CLOSED')
       const afterClose = await sendSyntheticMsg('T2-CLOSED-990011', {
@@ -855,6 +989,7 @@ async function main() {
       assert.equal(afterClose.res.status, 200)
       const sy = await assertRejectedIncrease('AfterClose')
       adbShell(`am start -n ${PKG}/.MainActivity`)
+      await tapExactText('Feed')
       assert(!uiDump().includes('T2-CLOSED-990011'))
       return `after-close rejected=${sy.rejected}`
     })
@@ -867,7 +1002,7 @@ async function main() {
       const sendAfter = await sendSyntheticMsg('T2-REVOKED-000', { grantId: randHex(16) })
       assert.equal(sendAfter.res.status, 401)
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Pair')
+      await tapExactText('Pair')
       const pairedAfter = uiDump()
       assert(pairedAfter.includes('No paired senders yet'), 'Revoked peer still shown in Pair tab after peer_revoked control!')
       return 'sender 401 revoked + peer_revoked control unpinned peer'
@@ -946,7 +1081,9 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err)
-  process.exit(1)
-})
+if (isMainModule(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err)
+    process.exit(1)
+  })
+}

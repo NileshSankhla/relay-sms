@@ -3,14 +3,13 @@ package relay
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 
-private const val SESSION_MS = 30 * 60 * 1000L
-private const val MAX_GRANT_MS = 15 * 60 * 1000L
-
-/** End of the session authorised by the most recent local authentication. */
+/**
+ * End of the local authorization horizon for the most recent biometric authentication.
+ * Removes the legacy 30-minute session ceiling while still requiring valid prior authentication.
+ */
 fun sessionDeadline(now: Long, lastAuthenticatedAt: Long?): Long? {
     if (now !in 0 until MAX_TIME || lastAuthenticatedAt == null || lastAuthenticatedAt !in 0..now) return null
-    val end = lastAuthenticatedAt + SESSION_MS
-    return end.takeIf { now < it && it < MAX_TIME }
+    return minOf(ALWAYS_ON_EXPIRY - 1L, now + MAX_TIMED_GRANT_MS)
 }
 
 class ReceiverWindows(private val receiver: Peer, private val keys: KeyWrapper,
@@ -23,11 +22,18 @@ class ReceiverWindows(private val receiver: Peer, private val keys: KeyWrapper,
     fun openOrExtend(sender: String, durationMs: Long): SignalRequest {
         val now = clock.sample()
         require(now.automatic && now.wall in 0 until MAX_TIME)
-        require(durationMs in 1..MAX_GRANT_MS)
+        require(durationMs in 1..MAX_TIMED_GRANT_MS)
         val end = checkNotNull(sessionDeadline(now.wall,lastAuthenticatedAt()))
         val expires = now.wall + durationMs
-        require(expires <= end)
-        return issue(sender,now.wall,expires,false)
+        require(expires <= end && expires < ALWAYS_ON_EXPIRY)
+        return issue(sender,now.wall,expires,1)
+    }
+
+    fun openAlwaysOn(sender: String): SignalRequest {
+        val now = clock.sample()
+        require(now.automatic && now.wall in 0 until MAX_TIME)
+        checkNotNull(sessionDeadline(now.wall,lastAuthenticatedAt()))
+        return issue(sender,now.wall,ALWAYS_ON_EXPIRY,3)
     }
 
     /** Locally close the receiver ledger for [sender] without unwrapping any key (Q2). */
@@ -40,10 +46,11 @@ class ReceiverWindows(private val receiver: Peer, private val keys: KeyWrapper,
     fun close(sender: String): SignalRequest {
         val now = clock.sample().wall
         require(now in 0 until MAX_TIME)
-        return issue(sender,now,now,true)
+        return issue(sender,now,now,2)
     }
 
-    private fun issue(sender: String, issued: Long, expires: Long, close: Boolean): SignalRequest {
+    private fun issue(sender: String, issued: Long, expires: Long, type: Int): SignalRequest {
+        require(type in 1..3)
         val next = state.atomic { values ->
             val binding = "${receiver.id}/${receiver.role}/${receiver.fingerprint(crypto)}"
             check(values["installation"] == binding)
@@ -54,13 +61,24 @@ class ReceiverWindows(private val receiver: Peer, private val keys: KeyWrapper,
             check(previous != ULong.MAX_VALUE)
             val sequence = previous + 1uL
             val id = ByteArray(16).also(random::nextBytes)
-            if (close) {
+            if (type == 2) {
                 GrantLedger.closeIn(values,sender,issued)
                 values[pair] = sequence.toString()
             } else {
+                // Close any prior unclosed grant whose expiry would outlive or tie the replacement
+                // (Always-On or longer/equal timed window) so GrantLedger.purge() cannot resurrect it.
+                values.entries.filter { it.key.startsWith("grant/") }.forEach { entry ->
+                    val existing = Grant.unpack(entry.key.substringAfter('/'), entry.value)
+                    if (existing.sender == sender && existing.receiver == receiver.id &&
+                        existing.closed == null && issued <= existing.expires &&
+                        (existing.isAlwaysOn || expires <= existing.expires)
+                    ) {
+                        entry.setValue(existing.copy(closed = issued).packed())
+                    }
+                }
                 GrantLedger.recordIn(values,Grant(id.hex(),sender,receiver.id,sequence,issued,expires))
             }
-            val payload = ByteBuffer.allocate(74).put(2).put(if (close) 2 else 1)
+            val payload = ByteBuffer.allocate(74).put(2).put(type.toByte())
                 .put(id).put(receiver.id.bytes()).put(sender.bytes()).putLong(sequence.toLong())
                 .putLong(issued).putLong(expires).array()
             peer to payload

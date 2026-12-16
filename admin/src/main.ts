@@ -52,6 +52,8 @@ async function bootstrap(): Promise<void> {
     store.setConfig(effective, preconfigured);
   }
 
+  // Open the 5-Minute Setup Wizard automatically on fresh/unconfigured visits.
+  controller.setWizardOpen(!store.hasConfig());
   controller.render();
   if (store.hasConfig()) {
     void controller.refreshHealth(null);

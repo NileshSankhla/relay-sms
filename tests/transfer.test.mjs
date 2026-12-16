@@ -22,7 +22,7 @@ async function setup(t, { waker = null } = {}) {
   const db = new PGlite({ extensions: { pgcrypto } })
   t.after(() => db.close())
   await db.exec('create role anon;create role authenticated;create role service_role;')
-  for (const f of ['202612070001_controls', '202612070003_transfer', '202612090001_drop_stale_push_token'])
+  for (const f of ['202612070001_controls', '202612070003_transfer', '202612090001_drop_stale_push_token', '202612120001_invite_and_deploy_fixes'])
     await db.exec(await readFile(new URL(`../backend/supabase/migrations/${f}.sql`, import.meta.url), 'utf8'))
   await db.query('insert into relay_private.admins values ($1)', [admin])
   for (const [x, role] of [[S, 'sender'], [S2, 'sender'], [R, 'receiver'], [R2, 'receiver']])
@@ -160,8 +160,11 @@ test('fetch is owner-only, unexpired, on an active route and from a non-revoked 
   assert.equal((await post('fetch', R, { id: mid })).status, 404)            // route disabled
   await db.query('update relay_private.routes set active=true')
   assert.equal((await post('fetch', R, { id: mid })).status, 200)
-  await db.query("update relay_private.mailbox set created_at=statement_timestamp()-interval '15 minutes 1 second'")
-  assert.equal((await post('fetch', R, { id: mid })).status, 404)            // message TTL is 15 minutes
+  await db.query("update relay_private.mailbox set created_at=statement_timestamp()-interval '45 minutes'")
+  assert.equal((await post('fetch', R, { id: mid })).status, 200)
+  assert.equal((await post('list', R, {}).then(r => r.json())).blobs.length, 1)
+  await db.query("update relay_private.mailbox set created_at=statement_timestamp()-interval '60 minutes 1 second'")
+  assert.equal((await post('fetch', R, { id: mid })).status, 404)            // message TTL is 60 minutes
   assert.equal((await post('list', R, {}).then(r => r.json())).blobs.length, 0)
 })
 
@@ -228,7 +231,11 @@ test('direct database access is denied to client roles, and per-device budgets a
 test('cleanup removes old dedupe records and keeps recent ones', async t => {
   const { db, send, count } = await setup(t)
   await send(S, R, 'msg', blob(300)); await send(S, R, 'msg', blob(300))
-  await db.query("update relay_private.sent_ids set created_at=statement_timestamp()-interval '2 hours 1 second' where ctid=(select ctid from relay_private.sent_ids limit 1)")
+  const target = (await db.query('select client_msg_id from relay_private.sent_ids limit 1')).rows[0].client_msg_id
+  await db.query("update relay_private.sent_ids set created_at=statement_timestamp()-interval '2 hours 30 minutes' where client_msg_id=$1", [target])
+  await db.query('select relay_private.cleanup()')
+  assert.equal(await count('sent_ids'), 2)
+  await db.query("update relay_private.sent_ids set created_at=statement_timestamp()-interval '3 hours 1 second' where client_msg_id=$1", [target])
   await db.query('select relay_private.cleanup()')
   assert.equal(await count('sent_ids'), 1)
 })

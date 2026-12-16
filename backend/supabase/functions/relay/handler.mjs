@@ -15,7 +15,7 @@ const sendBody=z.strictObject({to:id,kind:z.enum(['msg','window','ack']),client_
  .refine(b=>b.blob.startsWith('02'))
 const confirmation=z.strictObject({nonce_hash:hash,self_fp:id,peer_fp:id})
 const endpoints=new Map([
- ['/v2/admin/create-invite',['create-invite',z.strictObject({role,label,ttl_minutes:z.number().int().min(1).max(1440).default(1440)})]],
+ ['/v2/admin/create-invite',['create-invite',z.strictObject({role,label,ttl_minutes:z.number().int().refine(n=>n===0 || (n>=1 && n<=525600)).default(10080)})]],
  ['/v2/enroll',['enroll',z.strictObject({invite:hash,credential_hash:hash})]],
  ['/v2/push-token',['push-token',z.strictObject({token:z.string().min(1).max(2048).regex(/^[!-~]+$/)})]],
  ['/v2/pair/confirm',['pair-confirm',confirmation.extend({peer_id:id})]],
@@ -36,11 +36,15 @@ const bodyLimit=path=>path==='/v2/mailbox/send'?17500:4096
 const genericError={error:'request_failed'}
 const uuid=z.string().uuid()
 const okResponse=z.strictObject({ok:z.literal(true)})
-const registryResponse=z.strictObject({routes:z.array(pair.extend({
- active:z.boolean(),sender_confirmation:confirmation.nullable(),receiver_confirmation:confirmation.nullable()
-})),installations:z.array(z.strictObject({
- id, role:z.enum(['sender','receiver']),label:z.string(),revoked:z.boolean()
-}))})
+const registryResponse=z.strictObject({
+ fcm_configured:z.boolean(),
+ routes:z.array(pair.extend({
+  active:z.boolean(),sender_confirmation:confirmation.nullable(),receiver_confirmation:confirmation.nullable()
+ })),
+ installations:z.array(z.strictObject({
+  id, role:z.enum(['sender','receiver']),label:z.string(),revoked:z.boolean(),has_push_token:z.boolean()
+ }))
+})
 const auditResponse=z.strictObject({entries:z.array(z.strictObject({
  action:z.enum(['close-window','unpair','revoke-installation','create-invite','approve-route']),at_ms:z.number().int().nonnegative()
 })).max(100)})
@@ -115,7 +119,7 @@ export function fcmErrorCodeOnly(status, body){
  return suffix?`${codeNum}:${suffix}`:`HTTP_${codeNum}`
 }
 
-export function createHandler({database,verifyAdmin,adminOrigin,mount='',waker=null,onFcmKeptError=null}){
+export function createHandler({database,verifyAdmin,adminOrigin,mount='',waker=null,onFcmKeptError=null,fcmConfigured=Boolean(waker)}){
  const fcmKeptErrors=new Map()
  async function handle(req){
    const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Type':'application/json','Vary':'Origin'}
@@ -187,7 +191,10 @@ export function createHandler({database,verifyAdmin,adminOrigin,mount='',waker=n
        ?await database.transfer({op,body,digest_hex,trusted_ip:null})
        :await database.call({op,body,admin_id,aal,digest_hex,trusted_ip:null})
      if(result?.status===200){
-       const output=(readSchemas.get(op)??okResponse).safeParse(result.body)
+       const rawOutput=op==='registry' && result.body && typeof result.body==='object' && !Array.isArray(result.body)
+         ? {...result.body,fcm_configured:Boolean(fcmConfigured)}
+         : result.body
+       const output=(readSchemas.get(op)??okResponse).safeParse(rawOutput)
        if(!output.success)return reply(503)
        if(op==='send'){
          // The wake token never reaches the caller. A failed or slow wake never fails the send:
