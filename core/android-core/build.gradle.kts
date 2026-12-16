@@ -40,7 +40,7 @@ dependencies {
     implementation("com.google.firebase:firebase-common:23.0.0")
     implementation("com.google.firebase:firebase-components:20.0.0")
     implementation("com.google.android.gms:play-services-tasks:18.4.0")
-    api("net.java.dev.jna:jna:5.17.0@aar")
+    api("net.java.dev.jna:jna:5.19.1@aar")
     api("com.goterl:lazysodium-android:5.2.0") {
         exclude(group = "net.java.dev.jna", module = "jna")
     }
