@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Stage 4c-R T2 & T3 (hosted stale FCM token) live end-to-end synthetic sender driver.
- * Drives a real Android Play Store emulator running `in.relaysms.v2.receiver` (debug) against
+ * Drives a real Android Play Store emulator running `in.relaysms.v2` (debug, Receiver mode) against
  * the hosted Supabase staging relay (`<staging-project-ref>`) and real Google FCM push.
  *
  * Usage:
@@ -38,7 +38,7 @@ function resolveSupabaseCli() {
 }
 const SUPABASE_CLI = resolveSupabaseCli()
 const ADMIN_ORIGIN = 'https://admin.relaysms.invalid'
-const PKG = 'in.relaysms.v2.receiver'
+const PKG = 'in.relaysms.v2'
 
 const randHex = (n) => randomBytes(n).toString('hex')
 const sha256Hex = (buf) => createHash('sha256').update(buf).digest('hex')
@@ -539,7 +539,7 @@ async function main() {
       await waitUiContains('Window OPEN')
 
       // Confirm ForegroundService running on emulator
-      const svcs = adbShell(`dumpsys activity services ${PKG}/.WindowForegroundService`)
+      const svcs = adbShell(`dumpsys activity services ${PKG}/.receiver.WindowForegroundService`)
       assert(svcs.includes('WindowForegroundService'), 'WindowForegroundService not active while window open')
 
       // Sender polls hosted /v2/mailbox/list until window blob appears
@@ -700,7 +700,7 @@ async function main() {
         await sleep(1000)
       }
       if (!notifDump.includes('Verification code ready')) {
-        const fgs = adbShell(`dumpsys activity services ${PKG}/.WindowForegroundService`, { allowFail: true })
+        const fgs = adbShell(`dumpsys activity services ${PKG}/.receiver.WindowForegroundService`, { allowFail: true })
         const mb = runSql(`select id, kind, length(blob) as blen from relay_private.mailbox where dst='${rId}';`, { readOnly: true })
         const stDbg = await probe('dump_status', {}, 'T2_STATUS').catch((e) => String(e))
         throw Error(`Background FCM wake did not post generic notification; st=[${stDbg}] mailbox=${JSON.stringify(mb)} fgs=${fgs.slice(0, 260)}`)
@@ -787,7 +787,7 @@ async function main() {
         await sleep(1000)
       }
       if (!notifDump.includes('Verification code ready')) {
-        const fgs = adbShell(`dumpsys activity services ${PKG}/.WindowForegroundService`, { allowFail: true })
+        const fgs = adbShell(`dumpsys activity services ${PKG}/.receiver.WindowForegroundService`, { allowFail: true })
         const mb = runSql(`select id, kind, length(blob) as blen from relay_private.mailbox where dst='${rId}';`, { readOnly: true })
         const stDbg = await probe('dump_status', {}, 'T2_STATUS').catch((e) => String(e))
         throw Error(`Locked-screen FCM wake did not decrypt & post generic alert; st=[${stDbg}] mailbox=${JSON.stringify(mb)} fgs=${fgs.slice(0, 260)}`)

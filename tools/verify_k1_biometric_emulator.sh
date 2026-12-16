@@ -2,6 +2,7 @@
 set -euo pipefail
 
 # Stage 4b K1 emulator verification with REAL adb fingerprint touch & 2nd fingerprint enrollment.
+# Targets the unified `in.relaysms.v2` debug APK in Receiver mode (requires K1EnrollmentProbeActivity in probe sourceSet).
 # Assumes Pixel emulator with PIN 1234 and finger 1 already enrolled (count >= 1).
 # Enrolls finger 2 via Settings UI to trigger KeyPermanentlyInvalidatedException on receiver signing key,
 # while verifying box decryption and closeLocal keep working.
@@ -95,7 +96,7 @@ unlock_pin
 "$ADB_BIN" logcat -c
 
 echo "=== 2. Start K1 phase=prepare and authenticate with real finger 1 (install + open window) ==="
-"$ADB_BIN" shell am start -W -n in.relaysms.v2.receiver/.K1EnrollmentProbeActivity --es phase prepare
+"$ADB_BIN" shell am start -W -n in.relaysms.v2/.K1EnrollmentProbeActivity --es phase prepare
 sleep 1.2
 "$ADB_BIN" emu finger touch 1
 wait_log "K1_INSTALL_AUTH_OK|K1_PHASE1_FAIL|K1_FAIL" 20
@@ -126,7 +127,7 @@ fi
 
 echo "=== 4. Verify signing invalidated while box decryption and closeLocal keep working ==="
 "$ADB_BIN" logcat -c
-"$ADB_BIN" shell am start -W -n in.relaysms.v2.receiver/.K1EnrollmentProbeActivity --es phase verify_invalidated
+"$ADB_BIN" shell am start -W -n in.relaysms.v2/.K1EnrollmentProbeActivity --es phase verify_invalidated
 wait_log "K1_PHASE2_PASS|K1_FAIL" 20
 "$ADB_BIN" logcat -d -s RelayK1Enrollment
 "$ADB_BIN" logcat -d -s RelayK1Enrollment | grep -q "K1_PHASE2_PASS" || {

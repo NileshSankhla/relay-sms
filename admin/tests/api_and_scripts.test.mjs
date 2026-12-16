@@ -17,12 +17,24 @@ import {
   sanitizeSecretError,
   verifyTargetRef,
 } from '../../tools/bootstrap_admin.mjs';
+import {
+  buildAdminConfigHashUrl,
+  buildSecretsEnvFilePayload,
+  extractGoogleServicesConfig,
+  isMainModule,
+  parseFcmServiceAccountJson,
+  parseSetupArgs,
+  sanitizeSecretError as sanitizeWizardError,
+  validateHttpsOrigin,
+  withTempSecretEnvFile,
+} from '../../tools/setup_wizard.mjs';
 
 const adminDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(adminDir, '..');
 
-const loaded = await loadAdminModules(['api']);
+const loaded = await loadAdminModules(['api', 'instance_store']);
 const { RelayAdminApi, loadRuntimeConfig, runIntegrationDiagnostics } = loaded.mods.api;
+const { parseConfigFromUrlHash } = loaded.mods.instance_store;
 
 test.after(() => loaded.cleanup());
 
@@ -527,4 +539,256 @@ test('runIntegrationDiagnostics and checkIntegrationStatus report Edge health, C
   assert.equal(corsFailReport.adminVerified, false);
   assert.equal(corsFailReport.checks.find((c) => c.id === 'edge_health')?.status, 'fail');
   assert.equal(corsFailReport.checks.find((c) => c.id === 'admin_access')?.status, 'fail');
+});
+
+test('tools/setup_wizard.mjs parses CLI flags, rejects secrets/invalid origins/refs, and guards main execution', () => {
+  assert.equal(isMainModule(import.meta.url, path.join(repoRoot, 'tools', 'setup_wizard.mjs')), false);
+
+  assert.deepEqual(parseSetupArgs([]), {
+    ref: null,
+    origin: null,
+    allowUnlisted: false,
+    help: false,
+  });
+
+  assert.deepEqual(
+    parseSetupArgs([
+      '--ref',
+      'abcdefghijklmnopqrst',
+      '--origin',
+      'https://alice.github.io/',
+      '--allow-unlisted',
+    ]),
+    {
+      ref: 'abcdefghijklmnopqrst',
+      origin: 'https://alice.github.io',
+      allowUnlisted: true,
+      help: false,
+    },
+  );
+
+  assert.deepEqual(
+    parseSetupArgs(['--ref=abcdefghijklmnopqrst', '--origin=https://127.0.0.1:4173', '--help']),
+    {
+      ref: 'abcdefghijklmnopqrst',
+      origin: 'https://127.0.0.1:4173',
+      allowUnlisted: false,
+      help: true,
+    },
+  );
+
+  assert.equal(validateHttpsOrigin('https://alice.github.io/'), 'https://alice.github.io');
+  assert.equal(validateHttpsOrigin('https://127.0.0.1:4173'), 'https://127.0.0.1:4173');
+  assert.equal(validateHttpsOrigin('http://alice.github.io'), null);
+  assert.equal(validateHttpsOrigin('https://alice.github.io/relay-sms/admin/'), null);
+  assert.equal(validateHttpsOrigin('https://alice.github.io/?x=1'), null);
+  assert.equal(validateHttpsOrigin('https://user:pass@alice.github.io'), null);
+
+  assert.throws(() => parseSetupArgs(['--password', 'supersecret123']), /Refusing --password/);
+  assert.throws(() => parseSetupArgs(['--password=supersecret123']), /Refusing --password/);
+  assert.throws(() => parseSetupArgs(['--db-password', 'dbsecret123']), /Refusing/);
+  assert.throws(() => parseSetupArgs(['--secret-key', 'sb_secret_nope']), /Refusing/);
+  assert.throws(() => parseSetupArgs(['--ref', 'bad-ref']), /20 lowercase alphanumeric/i);
+  assert.throws(() => parseSetupArgs(['--ref']), /Missing value for --ref/i);
+  assert.throws(() => parseSetupArgs(['--origin', 'http://alice.github.io']), /HTTPS origin/i);
+  assert.throws(() => parseSetupArgs(['--origin', 'https://alice.github.io/admin']), /HTTPS origin/i);
+  assert.throws(() => parseSetupArgs(['--unknown-flag']), /Unknown argument/);
+
+  execFileSync(process.execPath, ['--check', path.join(repoRoot, 'tools', 'setup_wizard.mjs')]);
+
+  assert.throws(
+    () =>
+      execFileSync(
+        process.execPath,
+        [path.join(repoRoot, 'tools', 'setup_wizard.mjs'), '--ref', 'abcdefghijklmnopqrst', '--origin', 'https://alice.github.io'],
+        { input: '', encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
+      ),
+    (err) => err.status !== 0 && /interactively on a TTY/i.test(String(err.stderr)),
+  );
+});
+
+test('tools/setup_wizard.mjs extracts unified and legacy google-services.json configs safely', () => {
+  const unifiedJson = JSON.stringify({
+    project_info: { project_id: 'relay-unified-proj', project_number: '123456789012' },
+    client: [
+      {
+        client_info: {
+          mobilesdk_app_id: '1:123456789012:android:1111222233334444',
+          android_client_info: { package_name: 'in.relaysms.v2' },
+        },
+        api_key: [{ current_key: 'AIzaSyExampleUnifiedKey12' }],
+      },
+    ],
+  });
+
+  assert.deepEqual(extractGoogleServicesConfig(unifiedJson), {
+    projectId: 'relay-unified-proj',
+    senderId: '123456789012',
+    apiKey: 'AIzaSyExampleUnifiedKey12',
+    appId: '1:123456789012:android:1111222233334444',
+  });
+
+  const legacyDualJson = JSON.stringify({
+    project_info: { project_id: 'relay-legacy-proj', project_number: '998877665544' },
+    client: [
+      {
+        client_info: {
+          mobilesdk_app_id: '1:998877665544:android:aaaa1111bbbb2222',
+          android_client_info: { package_name: 'in.relaysms.v2.receiver' },
+        },
+        api_key: [{ current_key: 'AIzaSyExampleLegacyKey123' }],
+      },
+      {
+        client_info: {
+          mobilesdk_app_id: '1:998877665544:android:cccc3333dddd4444',
+          android_client_info: { package_name: 'in.relaysms.v2.sender' },
+        },
+        api_key: [{ current_key: 'AIzaSyExampleLegacyKey123' }],
+      },
+    ],
+  });
+
+  assert.deepEqual(extractGoogleServicesConfig(legacyDualJson), {
+    projectId: 'relay-legacy-proj',
+    senderId: '998877665544',
+    apiKey: 'AIzaSyExampleLegacyKey123',
+    senderAppId: '1:998877665544:android:cccc3333dddd4444',
+    receiverAppId: '1:998877665544:android:aaaa1111bbbb2222',
+  });
+
+  const fallbackJson = JSON.stringify({
+    project_info: { project_id: 'relay-fallback-proj', project_number: '554433221100' },
+    client: [
+      {
+        client_info: {
+          mobilesdk_app_id: '1:554433221100:android:5555666677778888',
+          android_client_info: { package_name: 'com.custom.relaysms' },
+        },
+        api_key: [{ current_key: 'AIzaSyExampleFallbackKey1' }],
+      },
+    ],
+  });
+
+  assert.deepEqual(extractGoogleServicesConfig(fallbackJson), {
+    projectId: 'relay-fallback-proj',
+    senderId: '554433221100',
+    apiKey: 'AIzaSyExampleFallbackKey1',
+    appId: '1:554433221100:android:5555666677778888',
+  });
+
+  assert.throws(() => extractGoogleServicesConfig('{"project_info":{}}'), /Invalid google-services\.json/i);
+  assert.throws(
+    () =>
+      extractGoogleServicesConfig(
+        JSON.stringify({
+          project_info: { project_id: 'p', project_number: '1234' },
+          client: [{ client_info: { mobilesdk_app_id: '1:1234:android:abcd' }, api_key: [{ current_key: 'sb_secret_oops123' }] }],
+        }),
+      ),
+    /secret/i,
+  );
+});
+
+test('tools/setup_wizard.mjs parses FCM service account into 0600 temp env-file and scrubs secrets from errors', async () => {
+  const beginHeader = ['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ');
+  const endHeader = ['-----END', 'PRIVATE', 'KEY-----'].join(' ');
+  const fakePem = `${beginHeader}\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKY=\n${endHeader}\n`;
+  const saJson = JSON.stringify({
+    type: 'service_account',
+    project_id: 'relay-fcm-proj',
+    client_email: 'firebase-adminsdk@relay-fcm-proj.iam.gserviceaccount.com',
+    private_key: fakePem,
+  });
+
+  const fcm = parseFcmServiceAccountJson(saJson);
+  assert.deepEqual(fcm, {
+    projectId: 'relay-fcm-proj',
+    clientEmail: 'firebase-adminsdk@relay-fcm-proj.iam.gserviceaccount.com',
+    privateKey: fakePem,
+  });
+
+  const envPayload = buildSecretsEnvFilePayload({
+    adminOrigin: 'https://alice.github.io',
+    fcm,
+  });
+  assert(envPayload.includes('ADMIN_ORIGIN=https://alice.github.io\n'));
+  assert(envPayload.includes('FCM_PROJECT_ID=relay-fcm-proj\n'));
+  assert(envPayload.includes('FCM_CLIENT_EMAIL=firebase-adminsdk@relay-fcm-proj.iam.gserviceaccount.com\n'));
+  assert(envPayload.includes(`FCM_PRIVATE_KEY="${beginHeader}\\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKY=\\n${endHeader}\\n"`));
+
+  let capturedPath = '';
+  let capturedContent = '';
+  let capturedMode = 0;
+  await withTempSecretEnvFile(envPayload, async (filePath) => {
+    capturedPath = filePath;
+    capturedMode = statSync(filePath).mode & 0o777;
+    capturedContent = readFileSync(filePath, 'utf8');
+  });
+  assert.equal(capturedMode, 0o600);
+  assert.equal(capturedContent, envPayload);
+  assert.throws(() => statSync(capturedPath), { code: 'ENOENT' });
+
+  let failedPath = '';
+  await assert.rejects(
+    withTempSecretEnvFile(envPayload, async (filePath) => {
+      failedPath = filePath;
+      throw new Error('simulated cli failure');
+    }),
+    /simulated cli failure/,
+  );
+  assert.throws(() => statSync(failedPath), { code: 'ENOENT' });
+
+  const escapedPem = fakePem.replace(/\n/g, '\\n');
+  const scrubbed = sanitizeWizardError(
+    new Error(`CLI failed with ${fakePem} and ${escapedPem} and sb_secret_abc12345`),
+    [fakePem, 'sb_secret_abc12345'],
+  );
+  assert(!scrubbed.includes('MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKY='));
+  assert(!scrubbed.includes('sb_secret_abc12345'));
+  assert(scrubbed.includes('[REDACTED]'));
+});
+
+test('tools/setup_wizard.mjs builds #c= setup URLs that round-trip cleanly through admin parseConfigFromUrlHash', () => {
+  const url = buildAdminConfigHashUrl({
+    origin: 'https://alice.github.io',
+    supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co',
+    publishableKey: 'sb_publishable_demo_public_key_12345',
+    firebase: {
+      projectId: 'relay-unified-proj',
+      senderId: '123456789012',
+      apiKey: 'AIzaSyExampleUnifiedKey12',
+      appId: '1:123456789012:android:1111222233334444',
+    },
+  });
+  assert(url.startsWith('https://alice.github.io/relay-sms/admin/#c='));
+
+  const parsedHash = parseConfigFromUrlHash(new URL(url).hash);
+  assert(parsedHash);
+  assert.equal(parsedHash.supabaseUrl, 'https://abcdefghijklmnopqrst.supabase.co');
+  assert.equal(parsedHash.publishableKey, 'sb_publishable_demo_public_key_12345');
+  assert.equal(parsedHash.relayUrl, 'https://abcdefghijklmnopqrst.supabase.co/functions/v1/relay/');
+  assert.equal(parsedHash.firebase?.projectId, 'relay-unified-proj');
+  assert.equal(parsedHash.firebase?.senderId, '123456789012');
+  assert.equal(parsedHash.firebase?.apiKey, 'AIzaSyExampleUnifiedKey12');
+  assert.equal(parsedHash.firebase?.appId, '1:123456789012:android:1111222233334444');
+
+  const localUrl = buildAdminConfigHashUrl({
+    origin: 'https://127.0.0.1:4173',
+    supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co',
+    publishableKey: 'sb_publishable_demo_public_key_12345',
+  });
+  assert(localUrl.startsWith('https://127.0.0.1:4173/#c='));
+  const parsedLocal = parseConfigFromUrlHash(new URL(localUrl).hash);
+  assert.equal(parsedLocal?.supabaseUrl, 'https://abcdefghijklmnopqrst.supabase.co');
+  assert.equal(parsedLocal?.firebase, undefined);
+
+  assert.throws(
+    () =>
+      buildAdminConfigHashUrl({
+        origin: 'https://alice.github.io',
+        supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co',
+        publishableKey: 'sb_secret_must_never_be_in_hash',
+      }),
+    /secret/i,
+  );
 });
