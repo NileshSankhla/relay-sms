@@ -27,7 +27,7 @@ android {
 
 dependencies {
     constraints {
-        implementation("androidx.fragment:fragment:1.6.1")
+        implementation("androidx.fragment:fragment:1.9.1")
         implementation("androidx.activity:activity:1.13.0")
         implementation("androidx.savedstate:savedstate-android:1.5.0")
         implementation("androidx.collection:collection:1.6.0")
