@@ -1,6 +1,6 @@
 # Pinned Dependencies, Licenses, and Offline Reproducible Builds
 
-Every build, test, and verification dependency in Relay SMS v2 is pinned to an exact version, constrained in `gradle/verification-metadata.xml` (**661** SHA-256 verified components under `<verify-metadata>true</verify-metadata>`), and verified against local Gradle / npm caches.
+Every build, test, and verification dependency in Relay SMS v2 is pinned to an exact version, constrained in `gradle/verification-metadata.xml` (**700** components with **1186** SHA-256 checksums under `<verify-metadata>true</verify-metadata>`), and verified against local Gradle / npm caches.
 
 ## 1. JVM Core (`core/jvm-core/build.gradle`)
 
@@ -19,16 +19,16 @@ Runtime (`implementation`) contains **zero** native libraries or desktop JNA jar
 
 ## 2. Android Modules (`core/android-core/`, `apps/relay/`)
 
-- **Shared library (`:android-core`)**: `com.android.library` `9.4.1`, `minSdk 34`, `compileSdk 36`, `JvmTarget.JVM_21`, `androidx.core:core-ktx:1.18.0` (Apache-2.0), `androidx.lifecycle:lifecycle-runtime-ktx:2.10.0` (Apache-2.0), `com.google.firebase:firebase-common:23.0.0`, `com.google.firebase:firebase-components:20.0.0`, `com.google.android.gms:play-services-tasks:18.4.0`, `com.goterl:lazysodium-android:5.2.0` (MPL-2.0), `net.java.dev.jna:jna:5.17.0@aar` (LGPL-2.1/Apache-2.0).
+- **Shared library (`:android-core`)**: `com.android.library` `9.4.1`, `minSdk 34`, `compileSdk 36`, `JvmTarget.JVM_21`, `androidx.core:core-ktx:1.18.0` (Apache-2.0), `androidx.lifecycle:lifecycle-runtime-ktx:2.10.0` (Apache-2.0), `com.google.firebase:firebase-common:23.0.0`, `com.google.firebase:firebase-components:20.0.0`, `com.google.android.gms:play-services-tasks:18.4.0`, `com.goterl:lazysodium-android:5.2.0` (MPL-2.0), `net.java.dev.jna:jna:5.19.1@aar` (LGPL-2.1/Apache-2.0).
 - **Unified app (`:relay`, `in.relaysms.v2`, `apps/relay/build.gradle.kts`)**: Pure Kotlin + Jetpack Compose unified Sender & Receiver application (`com.android.application` `9.4.1`, `minSdk 34`, `targetSdk 36`, `compileSdk 37.2`, `JvmTarget.JVM_21`, `org.jetbrains.kotlin.plugin.compose:2.4.20`). Uses Android's `SmsManager` and `Telephony` `ContentResolver` directly with **zero** `org.fossify:commons`, **zero** `androidx.room`, and **zero** `org.greenrobot:eventbus`:
-  - Pinned AndroidX & transport libs: Compose BOM `2026.11.01` (`ui`, `material3`, `foundation`, `material-icons-core`, `material-icons-extended`), `androidx.activity:activity-compose:1.13.0`, `androidx.lifecycle:{lifecycle-runtime-ktx,lifecycle-runtime-compose,lifecycle-service}:2.10.0`, `androidx.fragment:fragment:1.8.6`, `androidx.work:work-runtime-ktx:2.12.0`, `com.google.firebase:firebase-messaging:26.0.2`, `androidx.camera:{camera-core,camera-camera2,camera-lifecycle,camera-view}:1.4.2`, `com.google.zxing:core:3.5.3` (all Apache-2.0), and **`org.fossify:mmslib:1.0.1`** (Apache-2.0, used strictly for local group/MMS transport in Sender mode).
+  - Pinned AndroidX & transport libs: Compose BOM `2026.11.01` (`ui`, `material3`, `foundation`, `material-icons-core`, `material-icons-extended`), `androidx.activity:activity-compose:1.13.0`, `androidx.lifecycle:{lifecycle-runtime-ktx,lifecycle-runtime-compose,lifecycle-service}:2.10.0`, `androidx.fragment:fragment:1.9.1`, `androidx.work:work-runtime-ktx:2.12.0`, `com.google.firebase:firebase-messaging:26.0.2`, `androidx.camera:{camera-core,camera-camera2,camera-lifecycle,camera-view}:1.4.2`, `com.google.zxing:core:3.5.3` (all Apache-2.0), and **`org.fossify:mmslib:1.0.1`** (Apache-2.0, used strictly for local group/MMS transport in Sender mode).
 
 ### Offline Reproducible Gradle Build & Strict Verification
 
 1. Ensure Gradle `9.8.2`, JDK `21+`, and Android SDK platforms `android-36` + `android-37.2` (`build-tools;36.0.0`) are installed.
 2. Create `local.properties` (gitignored) with `sdk.dir=/path/to/Android/Sdk`.
 3. Public instance and Firebase options are supplied dynamically at first run (no `google-services.json` required at build time).
-4. All **661** Gradle artifact SHA-256 checksums live in `gradle/verification-metadata.xml` (`<verify-metadata>true</verify-metadata>`).
+4. All **1186** Gradle artifact SHA-256 checksums live in `gradle/verification-metadata.xml` (`<verify-metadata>true</verify-metadata>`).
 
 ## 3. Relay & SQL Test Suite (`package.json` + `package-lock.json`)
 
