@@ -25,6 +25,7 @@ import {
   syncRelayOverrideOnUrlChange,
   validateHttpsProjectUrl,
   validateInviteInput,
+  validatePublishableKeyInput,
 } from './logic.js';
 import { encodeQrCode, qrSvgPath } from './qr.js';
 import { AdminSessionStore } from './session.js';
@@ -781,18 +782,10 @@ export class AdminPanelController {
         urlStatusEl.textContent = STRINGS.wizard.step1UrlInvalid;
       }
 
-      const rawKey = keyInput.value.trim();
-      if (!rawKey) {
+      const keyValidation = validatePublishableKeyInput(keyInput.value);
+      if (!keyValidation.ok) {
         keyStatusEl.className = 'field-validation field-validation-bad';
-        keyStatusEl.textContent = STRINGS.wizard.step1KeyEmpty;
-      } else if (resolveWizardDiagnosticsDraft({
-        supabaseUrl: rawUrl || 'https://your-project-ref.supabase.co',
-        publishableKey: rawKey,
-        relayUrl: '',
-        firebase: { projectId: '', senderId: '', apiKey: '', senderAppId: '', receiverAppId: '' },
-      }).ok === false) {
-        keyStatusEl.className = 'field-validation field-validation-bad';
-        keyStatusEl.textContent = STRINGS.config.secretKeyRejectedError;
+        keyStatusEl.textContent = keyValidation.error;
       } else {
         keyStatusEl.className = 'field-validation field-validation-ok';
         keyStatusEl.textContent = STRINGS.wizard.step1KeyValid;

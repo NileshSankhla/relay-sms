@@ -170,6 +170,8 @@
     <string name="diag_register_push_btn">Refresh Push Token</string>
     <string name="diag_sender_repair_title">Sender Key Missing or State Failed</string>
     <string name="diag_sender_repair_body">Local Keystore key or encrypted state failed verification (%1$s). Reset and re-enroll in person.</string>
+    <string name="diag_sender_repair_confirm_title">Erase Local Sender State &amp; Re-Pair?</string>
+    <string name="diag_sender_repair_confirm_body">This erases this phone\'s Sender Keystore keys, encrypted state, forwarding settings, and paired receiver pins, requiring fresh enrollment and in-person pairing. Existing local SMS messages in Android stay intact. Continue?</string>
 
     <!-- Receiver Navigation Tabs -->
     <string name="receiver_tab_feed">Feed</string>

@@ -460,8 +460,8 @@ class ReceiverRuntime(
         authenticatedCipher: Cipher,
         pushToken: String? = null
     ): Result<DeviceCredentialMetadata> {
-        synchronized(lifecycleLock) {
-            return try {
+        val enrolledResult: Result<DeviceCredentialMetadata> = synchronized(lifecycleLock) {
+            try {
                 val peer = keyWrapper.generateReceiverIdentityWithCipher(
                     id = pending.deviceId,
                     crypto = crypto,
@@ -495,13 +495,9 @@ class ReceiverRuntime(
                 }
 
                 statusTracker.setEnrolled(peer.id, pending.signingInstall.backing.name)
+                statusTracker.setPushTokenRegistered(false)
                 phase = RuntimePhase.READY
-
-                if (!pushToken.isNullOrBlank()) {
-                    registerPushTokenLockedOrRemote(pushToken)
-                }
-                notifyChanged()
-                Result.success(meta!!)
+                Result.success(credMeta)
             } catch (t: Throwable) {
                 pending.rawCredential.fill(0)
                 runCatching { keyWrapper.abortReceiverSigningInstall(pending.signingInstall) }
@@ -509,15 +505,29 @@ class ReceiverRuntime(
                 Result.failure(t)
             }
         }
+
+        if (enrolledResult.isFailure) {
+            return enrolledResult
+        }
+
+        if (!pushToken.isNullOrBlank()) {
+            registerPushToken(pushToken)
+        }
+        notifyChanged()
+        return Result.success(currentMetadata() ?: enrolledResult.getOrThrow())
     }
 
-    /** Test/headlessly initialized helper matching AndroidK1 probe flows cleanly only for tests/recovery. */
+    /** Registers or updates the device's FCM wake token outside `lifecycleLock`. */
     fun registerPushToken(token: String): Boolean {
         if (token.isBlank()) return false
-        val api = observedApi() ?: return false
+        val expectedMeta = synchronized(lifecycleLock) { meta } ?: return false
+        val api = observedApiFor(expectedMeta)
         return try {
             api.pushToken(token)
             synchronized(lifecycleLock) {
+                if (meta?.deviceId != expectedMeta.deviceId || !credentialStore.hasCredentialFile()) {
+                    return false
+                }
                 meta = credentialStore.updateStatus(pushTokenRegistered = true, lastErrorName = ReceiverErrorCode.NONE.name)
                 statusTracker.setPushTokenRegistered(true)
             }
@@ -525,17 +535,6 @@ class ReceiverRuntime(
             true
         } catch (_: Exception) {
             false
-        }
-    }
-
-    private fun registerPushTokenLockedOrRemote(token: String) {
-        val api = observedApiFor(meta ?: return)
-        try {
-            api.pushToken(token)
-            meta = credentialStore.updateStatus(pushTokenRegistered = true)
-            statusTracker.setPushTokenRegistered(true)
-        } catch (_: Exception) {
-            statusTracker.setPushTokenRegistered(false)
         }
     }
 

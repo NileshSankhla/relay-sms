@@ -315,8 +315,8 @@ class RelaySenderRuntime(
         }
         statusTracker.recordRelayReachable(true)
 
-        synchronized(lifecycleLock) {
-            return try {
+        val enrolledResult: Result<DeviceCredentialMetadata> = synchronized(lifecycleLock) {
+            try {
                 val peer = generateIdentity(deviceId, "sender", keyWrapper, crypto)
                 val credMeta = DeviceCredentialMetadata(
                     deviceId = peer.id,
@@ -344,13 +344,9 @@ class RelaySenderRuntime(
 
                 val signMeta = keyWrapper.metadataFor(peer.id, WrappedKeyRole.SIGNING)
                 statusTracker.setEnrolled(peer.id, signMeta?.backing?.name ?: store.stateKeyBacking?.name ?: "UNAVAILABLE")
+                statusTracker.setPushTokenRegistered(false)
                 phase = SenderPhase.READY
-
-                if (!pushToken.isNullOrBlank()) {
-                    registerPushToken(pushToken)
-                }
-                notifyChanged()
-                Result.success(this.meta!!)
+                Result.success(credMeta)
             } catch (t: Throwable) {
                 rawCred.fill(0)
                 runCatching { keyWrapper.deleteIdentityForReset(deviceId) }
@@ -358,6 +354,16 @@ class RelaySenderRuntime(
                 Result.failure(t)
             }
         }
+
+        if (enrolledResult.isFailure) {
+            return enrolledResult
+        }
+
+        if (!pushToken.isNullOrBlank()) {
+            registerPushToken(pushToken)
+        }
+        notifyChanged()
+        return Result.success(currentMetadata() ?: enrolledResult.getOrThrow())
     }
 
     /** Explicitly wipes local sender keys and state ONLY when the owner confirms reset/re-pair. */
@@ -378,16 +384,20 @@ class RelaySenderRuntime(
             AndroidCredentialStore.deleteAllForReset(appContext, credDirName, credAliasName)
             AndroidStateStore.deleteAllForReset(appContext, storeName)
             phase = SenderPhase.UNENROLLED
-            notifyChanged()
         }
+        notifyChanged()
     }
 
     fun registerPushToken(token: String): Boolean {
         if (token.isBlank()) return false
+        val expectedMeta = synchronized(lifecycleLock) { meta } ?: return false
         val api = observedApi() ?: return false
         return try {
             api.pushToken(token)
             synchronized(lifecycleLock) {
+                if (meta?.deviceId != expectedMeta.deviceId || !credentialStore.hasCredentialFile()) {
+                    return false
+                }
                 meta = credentialStore.updateStatus(pushTokenRegistered = true, lastErrorName = ReceiverErrorCode.NONE.name)
                 statusTracker.setPushTokenRegistered(true)
             }

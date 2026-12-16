@@ -22,6 +22,7 @@ const {
   syncRelayOverrideOnUrlChange,
   validateHttpsProjectUrl,
   validateInviteInput,
+  validatePublishableKeyInput,
 } = loaded.mods.logic;
 const { STRINGS } = loaded.mods.strings;
 
@@ -400,4 +401,26 @@ test('resolveWizardDiagnosticsDraft validates secrets/URLs and allows probing va
     firebase: baseFb,
   });
   assert.deepEqual(badRelay, { ok: false, error: STRINGS.config.urlRequiredError });
+});
+
+test('validatePublishableKeyInput validates publishable key independently of partial URL state', () => {
+  assert.deepEqual(validatePublishableKeyInput('   '), {
+    ok: false,
+    reason: 'empty',
+    error: STRINGS.wizard.step1KeyEmpty,
+  });
+  assert.deepEqual(validatePublishableKeyInput('  sb_publishable_demo_123456  '), {
+    ok: true,
+    key: 'sb_publishable_demo_123456',
+  });
+  assert.deepEqual(validatePublishableKeyInput('sb_secret_oops'), {
+    ok: false,
+    reason: 'secret',
+    error: STRINGS.config.secretKeyRejectedError,
+  });
+  assert.deepEqual(validatePublishableKeyInput('-----BEGIN PRIVATE KEY-----\nabc'), {
+    ok: false,
+    reason: 'secret',
+    error: STRINGS.config.secretKeyRejectedError,
+  });
 });

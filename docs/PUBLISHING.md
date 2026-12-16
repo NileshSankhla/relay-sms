@@ -4,10 +4,10 @@ The repository is intentionally **PRIVATE** until every gate below is verified b
 
 ## 1. Real Physical-Device Verification (Stage 7)
 
-- [ ] Install signed release `:sender` APK on real sender device(s); disable Google Messages RCS chats; switch default SMS app cleanly; verify ordinary SMS/MMS reception, compose, and notifications remain rock solid.
-- [ ] Install signed release `:receiver` APK on real receiver device; complete `BIOMETRIC_STRONG` enrollment using the Admin Panel's Setup QR / link.
+- [ ] Install the signed unified release APK (`apps/relay`, `in.relaysms.v2`) on real sender and receiver devices; on Sender, disable Google Messages RCS chats, switch default SMS app cleanly, and verify ordinary SMS/MMS reception, compose, and notifications remain rock solid.
+- [ ] On Receiver device, verify `AppMode.RECEIVER` requests zero SMS permissions and complete `BIOMETRIC_STRONG` enrollment using the Admin Panel's Setup QR / link.
 - [ ] Complete in-person bilateral QR pairing, fingerprint word/digit verification, and admin route approval.
-- [ ] Verify end-to-end synthetic OTP delivery inside an open timed window (including screen locked + background FCM wake), immediate rejection after **Close Window Now** or expiry, and automatic 45s viewed / 10m unviewed screen & notification wipe.
+- [ ] Verify end-to-end synthetic OTP delivery inside an open timed window and Always On across reboot/process death (including screen locked + background FCM wake), `RelayedFeedStore` (`50`-item / `24h` Keystore-encrypted feed, generic `VISIBILITY_SECRET` alert, `EXTRA_IS_SENSITIVE` clipboard copy), and immediate pause/feed clear after **Close / Pause Now** or expiry.
 - [ ] Verify default SMS rollback (switching sender phone back to OEM/Google Messages retains every SMS intact).
 - [ ] Check OEM battery settings ("Unrestricted") and confirm physical device stability over multiple sleep cycles.
 

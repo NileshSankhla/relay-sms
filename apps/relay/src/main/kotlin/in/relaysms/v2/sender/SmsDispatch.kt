@@ -192,6 +192,85 @@ object SmsIntentParser {
 }
 
 /**
+ * Pure recipient & multipart SMS status helpers.
+ */
+enum class MultipartSmsOutcome {
+    PENDING,
+    MARK_SENT,
+    MARK_FAILED
+}
+
+/**
+ * Tracks per-part send results for multipart SMS messages keyed by message URI string so that:
+ * - any part with `resultCode != Activity.RESULT_OK` latches `failed = true` and emits [MARK_FAILED] immediately,
+ * - subsequent `RESULT_OK` parts for an already-failed message never overwrite failure back to SENT,
+ * - [MARK_SENT] is emitted strictly after all `partCount` distinct parts complete without failure.
+ */
+class MultipartSmsStatusTracker(private val maxEntries: Int = 256) {
+    private data class Entry(
+        val partCount: Int,
+        val completedParts: HashSet<Int> = HashSet(),
+        var failed: Boolean = false
+    )
+
+    private val entries = LinkedHashMap<String, Entry>()
+
+    @Synchronized
+    fun recordPart(
+        messageUri: String,
+        partIndex: Int,
+        partCount: Int,
+        succeeded: Boolean
+    ): MultipartSmsOutcome {
+        if (messageUri.isBlank() || partCount <= 1 || partIndex !in 0 until partCount) {
+            if (messageUri.isNotBlank()) entries.remove(messageUri)
+            return if (succeeded) MultipartSmsOutcome.MARK_SENT else MultipartSmsOutcome.MARK_FAILED
+        }
+
+        var entry = entries[messageUri]
+        if (entry != null && entry.partCount != partCount) {
+            entries.remove(messageUri)
+            entry = null
+        }
+        if (entry == null) {
+            while (entries.size >= maxEntries) {
+                val eldestKey = entries.keys.firstOrNull() ?: break
+                entries.remove(eldestKey)
+            }
+            entry = Entry(partCount)
+            entries[messageUri] = entry
+        }
+
+        entry.completedParts.add(partIndex)
+        if (!succeeded) {
+            entry.failed = true
+        }
+
+        val allCompleted = entry.completedParts.size >= entry.partCount
+        if (entry.failed) {
+            if (allCompleted) {
+                entries.remove(messageUri)
+            }
+            return if (!succeeded) MultipartSmsOutcome.MARK_FAILED else MultipartSmsOutcome.PENDING
+        }
+
+        if (allCompleted) {
+            entries.remove(messageUri)
+            return MultipartSmsOutcome.MARK_SENT
+        }
+        return MultipartSmsOutcome.PENDING
+    }
+
+    @Synchronized
+    fun clear(messageUri: String) {
+        entries.remove(messageUri)
+    }
+
+    @Synchronized
+    internal fun activeCount(): Int = entries.size
+}
+
+/**
  * Pure Kotlin SMS/MMS dispatch using Android's `SmsManager.getSmsManagerForSubscriptionId`
  * for dual-SIM multipart SMS and `org.fossify:mmslib` strictly for local group/MMS transport.
  */
@@ -199,8 +278,24 @@ object SmsDispatcher {
     const val ACTION_SMS_SENT = "in.relaysms.v2.sender.SMS_SENT"
     const val ACTION_SMS_DELIVERED = "in.relaysms.v2.sender.SMS_DELIVERED"
     const val EXTRA_SUB_ID = "subId"
+    const val EXTRA_MESSAGE_URI = "message_uri"
+    const val EXTRA_PART_INDEX = "part_index"
+    const val EXTRA_PART_COUNT = "part_count"
 
     private val requestCodeSeq = AtomicInteger(1000)
+    internal val multipartStatusTracker = MultipartSmsStatusTracker()
+
+    internal fun formatThreadRecipients(recipients: List<String>): String =
+        recipients.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(";")
+
+    internal fun parseRecipientDestinations(
+        rawRecipients: String,
+        normalize: (String) -> String = { it }
+    ): List<String> = rawRecipients
+        .split(';', ',')
+        .map { normalize(it.trim()) }
+        .filter { it.isNotEmpty() }
+        .distinct()
 
     @Suppress("DEPRECATION")
     fun smsManagerFor(context: Context, subscriptionId: Int?): SmsManager {
@@ -225,11 +320,9 @@ object SmsDispatcher {
         if (cleanBody.isEmpty()) {
             return Result.failure(IllegalArgumentException("Message body cannot be empty"))
         }
-        val destinations = rawRecipients
-            .split(';', ',')
-            .map { PhoneNumberUtils.stripSeparators(it.trim()) }
-            .filter { it.isNotEmpty() }
-            .distinct()
+        val destinations = parseRecipientDestinations(rawRecipients) {
+            PhoneNumberUtils.stripSeparators(it)
+        }
 
         if (destinations.isEmpty()) {
             return Result.failure(IllegalArgumentException("Recipient address cannot be empty"))
@@ -268,6 +361,9 @@ object SmsDispatcher {
                 val sentReq = requestCodeSeq.incrementAndGet()
                 val sentIntent = Intent(ACTION_SMS_SENT, messageUri, appContext, SmsStatusSentReceiver::class.java).apply {
                     putExtra(EXTRA_SUB_ID, effectiveSubId)
+                    putExtra(EXTRA_MESSAGE_URI, messageUri.toString())
+                    putExtra(EXTRA_PART_INDEX, i)
+                    putExtra(EXTRA_PART_COUNT, parts.size)
                 }
                 sentIntents.add(PendingIntent.getBroadcast(appContext, sentReq, sentIntent, flags))
 
@@ -294,6 +390,7 @@ object SmsDispatcher {
             }
             Result.success(threadId)
         } catch (t: Throwable) {
+            multipartStatusTracker.clear(messageUri.toString())
             repo.updateSmsType(messageUri, Sms.MESSAGE_TYPE_FAILED)
             Result.failure(t)
         }
@@ -416,6 +513,11 @@ class PushReceiver : com.android.mms.transaction.PushReceiver() {
  * Immediately no-ops in non-SENDER mode; never relays MMS attachments to Supabase.
  */
 class MmsReceiver : MmsReceivedReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (!isSenderModeActive(context)) return
+        super.onReceive(context, intent)
+    }
+
     override fun isAddressBlocked(context: Context, address: String): Boolean =
         !isSenderModeActive(context)
 
@@ -424,19 +526,36 @@ class MmsReceiver : MmsReceivedReceiver() {
 
     override fun onMessageReceived(context: Context, messageUri: Uri?) {
         if (!isSenderModeActive(context)) return
+        val pendingResult: PendingResult? = runCatching { goAsync() }.getOrNull()
         val appContext = context.applicationContext ?: context
-        val repo = TelephonyRepository(appContext)
-        val mmsId = messageUri?.lastPathSegment?.toLongOrNull()
-        val body = if (mmsId != null) repo.loadMmsTextBody(mmsId) else "[MMS]"
-        val addr = if (mmsId != null) repo.loadMmsSenderAddress(mmsId) else ""
-        val display = if (addr.isNotBlank()) repo.resolveContactName(addr) else "MMS"
-        val threadId = if (addr.isNotBlank()) repo.getOrCreateThreadId(addr) else 0L
-        Notifications.postSenderIncomingSmsNotification(appContext, threadId, display, body)
-        TelephonyRepository.notifyChanged()
+        try {
+            executor.execute {
+                try {
+                    if (!isSenderModeActive(appContext)) return@execute
+                    val repo = TelephonyRepository(appContext)
+                    val mmsId = messageUri?.lastPathSegment?.toLongOrNull()
+                    val body = if (mmsId != null) repo.loadMmsTextBody(mmsId) else "[MMS]"
+                    val addr = if (mmsId != null) repo.loadMmsSenderAddress(mmsId) else ""
+                    val display = if (addr.isNotBlank()) repo.resolveContactName(addr) else "MMS"
+                    val threadId = if (addr.isNotBlank()) repo.getOrCreateThreadId(addr) else 0L
+                    Notifications.postSenderIncomingSmsNotification(appContext, threadId, display, body)
+                    TelephonyRepository.notifyChanged()
+                } finally {
+                    pendingResult?.finish()
+                }
+            }
+        } catch (t: Throwable) {
+            pendingResult?.finish()
+            throw t
+        }
     }
 
     override fun onError(context: Context, error: String) {
         if (!isSenderModeActive(context)) return
+    }
+
+    companion object {
+        private val executor = Executors.newSingleThreadExecutor()
     }
 }
 
@@ -481,14 +600,37 @@ class SmsStatusSentReceiver : BroadcastReceiver() {
         val result = resultCode
         val pending = goAsync()
         val appContext = context.applicationContext ?: context
-        executor.execute {
-            try {
-                if (!isSenderModeActive(appContext)) return@execute
-                val type = if (result == Activity.RESULT_OK) Sms.MESSAGE_TYPE_SENT else Sms.MESSAGE_TYPE_FAILED
-                TelephonyRepository(appContext).updateSmsType(intent.data, type)
-            } finally {
-                pending.finish()
+        try {
+            executor.execute {
+                try {
+                    if (!isSenderModeActive(appContext)) return@execute
+                    val uri = intent.getStringExtra(SmsDispatcher.EXTRA_MESSAGE_URI)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { Uri.parse(it) }
+                        ?: intent.data
+                    val uriKey = uri?.toString().orEmpty()
+                    val partIndex = intent.getIntExtra(SmsDispatcher.EXTRA_PART_INDEX, 0)
+                    val partCount = intent.getIntExtra(SmsDispatcher.EXTRA_PART_COUNT, 1)
+                    val outcome = SmsDispatcher.multipartStatusTracker.recordPart(
+                        messageUri = uriKey,
+                        partIndex = partIndex,
+                        partCount = partCount,
+                        succeeded = (result == Activity.RESULT_OK)
+                    )
+                    when (outcome) {
+                        MultipartSmsOutcome.MARK_SENT ->
+                            TelephonyRepository(appContext).updateSmsType(uri, Sms.MESSAGE_TYPE_SENT)
+                        MultipartSmsOutcome.MARK_FAILED ->
+                            TelephonyRepository(appContext).updateSmsType(uri, Sms.MESSAGE_TYPE_FAILED)
+                        MultipartSmsOutcome.PENDING -> Unit
+                    }
+                } finally {
+                    pending.finish()
+                }
             }
+        } catch (t: Throwable) {
+            pending.finish()
+            throw t
         }
     }
 

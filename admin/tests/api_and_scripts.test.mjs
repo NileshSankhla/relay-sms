@@ -33,6 +33,8 @@ import {
 import {
   findUiNodeBounds,
   isMainModule as isT2MainModule,
+  parseArgs as parseT2Args,
+  resolveFirebaseConfig as resolveT2FirebaseConfig,
 } from '../../tools/t2_synthetic_sender.mjs';
 
 const adminDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -881,4 +883,45 @@ test('tools/t2_synthetic_sender.mjs exact UI node matching avoids R.string.feed_
   assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Windows', { exact: false }), [540, 440]);
   assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Pair', { exact: false }), [540, 440]);
   assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Feed', { exact: false }), [284, 255]);
+});
+
+test('tools/t2_synthetic_sender.mjs parses Firebase flags, env fallbacks, and google-services.json cleanly', () => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 't2-fb-test-'));
+  try {
+    const gsPath = path.join(tmpDir, 'google-services.json');
+    writeFileSync(
+      gsPath,
+      JSON.stringify({
+        project_info: { project_id: 'relay-t2-demo', project_number: '1234567890' },
+        client: [
+          {
+            client_info: {
+              mobilesdk_app_id: '1:1234567890:android:abcdef0123456789',
+              android_client_info: { package_name: 'in.relaysms.v2' },
+            },
+            api_key: [{ current_key: 'firebase_test_key_00000000' }],
+          },
+        ],
+      }),
+    );
+
+    const parsed = parseT2Args(['--ref', 'abcdefghijklmnopqrst', '--google-services', gsPath]);
+    assert.equal(parsed.ref, 'abcdefghijklmnopqrst');
+    assert.equal(parsed.googleServices, gsPath);
+
+    assert.deepEqual(resolveT2FirebaseConfig(parsed, {}, tmpDir), {
+      apiKey: 'firebase_test_key_00000000',
+      appId: '1:1234567890:android:abcdef0123456789',
+      senderId: '1234567890',
+      projectId: 'relay-t2-demo',
+    });
+
+    assert.equal(resolveT2FirebaseConfig({}, {}, path.join(tmpDir, 'empty')), null);
+    assert.throws(
+      () => resolveT2FirebaseConfig({}, { FIREBASE_PROJECT_ID: 'only-one-field' }, path.join(tmpDir, 'empty')),
+      /Incomplete Firebase configuration/,
+    );
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

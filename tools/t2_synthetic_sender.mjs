@@ -5,17 +5,18 @@
  * the hosted Supabase staging relay (`<staging-project-ref>`) and real Google FCM push.
  *
  * Usage:
- *   node tools/t2_synthetic_sender.mjs --ref <staging-project-ref>
+ *   node tools/t2_synthetic_sender.mjs --ref <staging-project-ref> [--google-services path/to/google-services.json]
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import dns from 'node:dns'
-import { existsSync, readdirSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import https from 'node:https'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { extractGoogleServicesConfig } from './setup_wizard.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
@@ -53,13 +54,81 @@ const randHex = (n) => randomBytes(n).toString('hex')
 const sha256Hex = (buf) => createHash('sha256').update(buf).digest('hex')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-function parseArgs(argv) {
-  const out = { ref: null }
+export function parseArgs(argv) {
+  const out = {
+    ref: null,
+    googleServices: null,
+    firebaseApiKey: null,
+    firebaseAppId: null,
+    firebaseSenderId: null,
+    firebaseProjectId: null,
+  }
+  const flagValue = (idx, eqIdx, arg) => {
+    const val = eqIdx > 0 ? arg.slice(eqIdx + 1) : argv[idx + 1]
+    if (!val || val.startsWith('--')) throw Error(`Missing value for ${eqIdx > 0 ? arg.slice(0, eqIdx) : arg}`)
+    return { val, advance: eqIdx > 0 ? 0 : 1 }
+  }
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--ref') out.ref = argv[++i]
-    else throw Error(`Unknown arg: ${argv[i]}`)
+    const arg = argv[i]
+    const eqIdx = arg.indexOf('=')
+    const flag = eqIdx > 0 ? arg.slice(0, eqIdx) : arg
+    if (flag === '--ref') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.ref = val; i += advance
+    } else if (flag === '--google-services') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.googleServices = val; i += advance
+    } else if (flag === '--firebase-api-key') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.firebaseApiKey = val; i += advance
+    } else if (flag === '--firebase-app-id') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.firebaseAppId = val; i += advance
+    } else if (flag === '--firebase-sender-id') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.firebaseSenderId = val; i += advance
+    } else if (flag === '--firebase-project-id') {
+      const { val, advance } = flagValue(i, eqIdx, arg); out.firebaseProjectId = val; i += advance
+    } else {
+      throw Error(`Unknown arg: ${arg}`)
+    }
   }
   return out
+}
+
+export function resolveFirebaseConfig(args = {}, env = process.env, rootDir = ROOT) {
+  let apiKey = (args.firebaseApiKey || env.FIREBASE_API_KEY || '').trim()
+  let appId = (args.firebaseAppId || env.FIREBASE_APP_ID || '').trim()
+  let senderId = (args.firebaseSenderId || env.FIREBASE_SENDER_ID || '').trim()
+  let projectId = (args.firebaseProjectId || env.FIREBASE_PROJECT_ID || '').trim()
+
+  const explicitGs = (args.googleServices || env.GOOGLE_SERVICES_JSON || '').trim()
+  const defaultGs = path.join(rootDir, 'google-services.json')
+  const gsPath = explicitGs ? path.resolve(explicitGs) : (existsSync(defaultGs) ? defaultGs : null)
+  if (gsPath) {
+    if (!existsSync(gsPath)) {
+      throw Error(`google-services.json not found: ${gsPath}`)
+    }
+    const parsed = extractGoogleServicesConfig(readFileSync(gsPath, 'utf8'))
+    apiKey = apiKey || parsed.apiKey || ''
+    appId = appId || parsed.appId || parsed.receiverAppId || parsed.senderAppId || ''
+    senderId = senderId || parsed.senderId || ''
+    projectId = projectId || parsed.projectId || ''
+  }
+
+  const localAdminPath = path.join(rootDir, 'admin', 'config.local.json')
+  if ((!apiKey || !appId || !senderId || !projectId) && existsSync(localAdminPath)) {
+    const localCfg = JSON.parse(readFileSync(localAdminPath, 'utf8'))
+    const fb = localCfg?.firebase || {}
+    apiKey = apiKey || String(fb.apiKey || '').trim()
+    appId = appId || String(fb.appId || fb.receiverAppId || fb.senderAppId || '').trim()
+    senderId = senderId || String(fb.senderId || '').trim()
+    projectId = projectId || String(fb.projectId || '').trim()
+  }
+
+  if (!apiKey && !appId && !senderId && !projectId) return null
+  if (!apiKey || !appId || !senderId || !projectId) {
+    throw Error(
+      'Incomplete Firebase configuration: provide all of firebaseApiKey, firebaseAppId, firebaseSenderId, and firebaseProjectId ' +
+        '(or pass --google-services <path>)',
+    )
+  }
+  return { apiKey, appId, senderId, projectId }
 }
 
 function generateTotp(base32Secret, stepSeconds = 30, digits = 6) {
@@ -451,11 +520,37 @@ async function main() {
     createdDeviceIds.push(s1Id)
     const s1Keys = sodiumCli('keygen')
 
-    // 3. Create Receiver invite & reset emulator app state cleanly
+    // 3. Create Receiver invite & seed InstanceConfig + reset emulator app state cleanly
     const emuLabel = 'EmuA35-T2-' + randHex(3)
     const rInv = await postAdmin('/v2/admin/create-invite', adminJwt, { role: 'receiver', label: emuLabel, ttl_minutes: 30 })
     assert.equal(rInv.status, 200)
     createdInviteHashes.push(sha256Hex(Buffer.from(rInv.json.invite, 'hex')))
+
+    // Seed InstanceConfig BEFORE reset: configure_instance sets AppMode.RECEIVER, and reset restores
+    // AppMode.UNCONFIGURED while keeping relay_config/instance_config.json intact so Step 1's Enroll button is enabled.
+    const firebaseConfig = resolveFirebaseConfig(args)
+    if (firebaseConfig) {
+      await probe('configure_instance', {
+        relay_url: `${relayUrl}/`,
+        supabase_url: baseUrl,
+        supabase_key: publishableKey,
+        firebase_api_key: firebaseConfig.apiKey,
+        firebase_app_id: firebaseConfig.appId,
+        firebase_sender_id: firebaseConfig.senderId,
+        firebase_project_id: firebaseConfig.projectId,
+      }, 'T2_CONFIG_OK')
+    } else {
+      const existingCfg = adbShell(
+        `run-as ${PKG} ls no_backup/relay_config/instance_config.json >/dev/null 2>&1 && echo YES || true`,
+        { allowFail: true },
+      )
+      if (!existingCfg.includes('YES')) {
+        throw Error(
+          'Missing InstanceConfig on clean install: pass --google-services <path> ' +
+            '(or GOOGLE_SERVICES_JSON / FIREBASE_API_KEY, FIREBASE_APP_ID, FIREBASE_SENDER_ID, FIREBASE_PROJECT_ID)',
+        )
+      }
+    }
 
     await probe('reset', {}, 'T2_RESET_OK')
     adbShell(`am force-stop ${PKG}`, { allowFail: true })

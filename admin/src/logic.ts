@@ -73,7 +73,24 @@ export function deriveDefaultRelayUrl(supabaseOrigin: string): string {
 
 export function containsForbiddenSecretPattern(value: string): boolean {
   const lower = value.toLowerCase();
-  return lower.includes('sb_secret_') || lower.includes('-----begin private key-----');
+  return (
+    lower.includes('sb_secret_') ||
+    lower.includes('-----begin private key-----') ||
+    lower.includes('-----begin rsa private key-----')
+  );
+}
+
+export function validatePublishableKeyInput(
+  rawKey: string,
+): { ok: true; key: string } | { ok: false; reason: 'empty' | 'secret'; error: string } {
+  const key = rawKey.trim();
+  if (!key) {
+    return { ok: false, reason: 'empty', error: STRINGS.wizard.step1KeyEmpty };
+  }
+  if (containsForbiddenSecretPattern(key)) {
+    return { ok: false, reason: 'secret', error: STRINGS.config.secretKeyRejectedError };
+  }
+  return { ok: true, key };
 }
 
 export function resolveInitialRelayOverride(supabaseUrl: string, relayUrl?: string): string {

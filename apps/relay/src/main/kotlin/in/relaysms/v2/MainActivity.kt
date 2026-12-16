@@ -735,9 +735,11 @@ class MainActivity : ComponentActivity() {
                                     ioExecutor.execute { senderRuntime.unpair(receiverId) }
                                 },
                                 onConfirmResetForRePair = {
+                                    busy = true
                                     ioExecutor.execute {
                                         senderRuntime.resetForRePair()
                                         runOnUiThread {
+                                            busy = false
                                             lastUiError = null
                                             stateGeneration++
                                         }
@@ -886,7 +888,7 @@ class MainActivity : ComponentActivity() {
             val tid = activeThreadId
             val msgs = if (tid != null) telephonyRepo.loadThreadMessages(tid) else emptyList()
             val recipients = if (tid != null) telephonyRepo.resolveThreadRecipients(tid) else emptyList()
-            val recAddr = recipients.firstOrNull().orEmpty()
+            val recAddr = recipients.joinToString(";")
             val recTitle = if (recipients.isNotEmpty()) {
                 recipients.joinToString(", ") { telephonyRepo.resolveContactName(it) }
             } else {
@@ -911,7 +913,7 @@ class MainActivity : ComponentActivity() {
             telephonyRepo.markThreadRead(threadId)
             val msgs = telephonyRepo.loadThreadMessages(threadId)
             val recipients = telephonyRepo.resolveThreadRecipients(threadId)
-            val recAddr = recipients.firstOrNull().orEmpty()
+            val recAddr = recipients.joinToString(";")
             val recTitle = if (recipients.isNotEmpty()) {
                 recipients.joinToString(", ") { telephonyRepo.resolveContactName(it) }
             } else {

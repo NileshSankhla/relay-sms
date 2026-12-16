@@ -14,12 +14,12 @@ The Edge function reads three optional settings: `FCM_PROJECT_ID`, `FCM_CLIENT_E
 
 ## Applying the migrations
 
-Apply `backend/supabase/migrations/202612070001_controls.sql`, `202612070003_transfer.sql`, `202612090001_drop_stale_push_token.sql`, and, on projects with `pg_cron` enabled, `202612070002_schedule_cleanup.sql` (0003 replaces cleanup before 0002's minute schedule relies on it).
+Apply `backend/supabase/migrations/202612070001_controls.sql`, `202612070003_transfer.sql`, `202612090001_drop_stale_push_token.sql`, `202612120001_invite_and_deploy_fixes.sql`, and, on projects with `pg_cron` enabled, `202612070002_schedule_cleanup.sql` (0003 and 202612120001 replace cleanup before 0002's minute schedule relies on it).
 
 ## Self-hosting via GitHub Actions
 
 Self-hosters can deploy directly from their own fork using `.github/workflows/deploy-instance.yml` (or locally with the Supabase CLI):
 1. Create a fresh Supabase project (disable public sign-ups; enable TOTP MFA; verify legacy anon/service_role keys are disabled).
-2. Create a fresh Firebase project with Cloud Messaging enabled, register `in.relaysms.v2.receiver` and `in.relaysms.v2.sender` Android apps, and generate a service account JSON key.
+2. Create a fresh Firebase project with Cloud Messaging enabled, register the unified `in.relaysms.v2` Android app, and optionally generate a service account JSON key for FCM wake alerts.
 3. Supply `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, and `FCM_SERVICE_ACCOUNT_JSON` as Actions secrets on the fork, then trigger `Deploy Instance` (`workflow_dispatch`) with `admin_origin` and `admin_email`.
 4. Create the corresponding Auth user in Supabase Auth Dashboard, open the Admin Panel URL (GitHub Pages or `tools/start_admin.mjs`), enroll TOTP MFA, paste/load your public instance config, and generate Setup QRs / links for both phones.

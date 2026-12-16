@@ -172,6 +172,7 @@ fun SenderAppRoot(
     onConfirmResetAndSwitchRole: () -> Unit
 ) {
     var askResetRole by remember { mutableStateOf(false) }
+    var askResetForRePair by remember { mutableStateOf(false) }
     var showForwardingNotice by remember { mutableStateOf(false) }
 
     if (activeThreadId != null) {
@@ -368,7 +369,7 @@ fun SenderAppRoot(
                     onToggleRcsConfirmed = onConfirmRcsOff,
                     onCheckHealth = onCheckHealth,
                     onRefreshPushToken = onRefreshPushToken,
-                    onRequestResetForRePair = onConfirmResetForRePair,
+                    onRequestResetForRePair = { askResetForRePair = true },
                     onRequestSwitchRole = { askResetRole = true }
                 )
             }
@@ -403,6 +404,30 @@ fun SenderAppRoot(
                 onConfirmResetAndSwitchRole()
             },
             onDismiss = { askResetRole = false }
+        )
+    }
+
+    if (askResetForRePair) {
+        AlertDialog(
+            onDismissRequest = { askResetForRePair = false },
+            title = { Text(stringResource(R.string.diag_sender_repair_confirm_title)) },
+            text = { Text(stringResource(R.string.diag_sender_repair_confirm_body)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        askResetForRePair = false
+                        onConfirmResetForRePair()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(stringResource(R.string.reset_switch_role_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { askResetForRePair = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
         )
     }
 }
@@ -1345,7 +1370,9 @@ private fun SenderDiagnosticsTab(
                     Text(stringResource(R.string.diag_sender_repair_body, errorCodeText(status.lastErrorCode)))
                     Button(
                         onClick = onRequestResetForRePair,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.testTag("sender_reset_repair_button")
                     ) {
                         Text(stringResource(R.string.reset_repair_button))
                     }
