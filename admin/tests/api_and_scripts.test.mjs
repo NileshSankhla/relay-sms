@@ -30,6 +30,10 @@ import {
   validateHttpsOrigin,
   withTempSecretEnvFile,
 } from '../../tools/setup_wizard.mjs';
+import {
+  findUiNodeBounds,
+  isMainModule as isT2MainModule,
+} from '../../tools/t2_synthetic_sender.mjs';
 
 const adminDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(adminDir, '..');
@@ -842,4 +846,39 @@ test('tools/setup_wizard.mjs filters Windows where shims for .exe and falls back
   } finally {
     rmSync(tmpLocalAppData, { recursive: true, force: true });
   }
+});
+
+test('tools/t2_synthetic_sender.mjs exact UI node matching avoids R.string.feed_empty and duration substring collisions', () => {
+  assert.equal(
+    isT2MainModule(import.meta.url, path.join(repoRoot, 'tools', 't2_synthetic_sender.mjs')),
+    false,
+  );
+
+  const feedEmptyXml = [
+    '<hierarchy rotation="0">',
+    '  <node index="0" text="Relayed SMS Feed" bounds="[48,220][520,290]" />',
+    '  <node index="1" text="No relayed SMS yet. Open a timed window or enable Always On on the Windows tab to receive incoming texts from your paired Sender phone." bounds="[48,340][1032,540]" />',
+    '  <node index="2" text="15 min" bounds="[48,600][260,700]" />',
+    '  <node index="3" text="5 min" bounds="[280,600][460,700]" />',
+    '  <node index="4" text="Feed" bounds="[0,2100][270,2250]" />',
+    '  <node index="5" text="Windows" bounds="[270,2100][540,2250]" />',
+    '  <node index="6" text="Pair" bounds="[540,2100][810,2250]" />',
+    '  <node index="7" text="Status" bounds="[810,2100][1080,2250]" />',
+    '</hierarchy>',
+  ].join('\n');
+
+  // Exact tab labels must resolve to bottom NavigationBar nodes, never feed_empty or feed_title prose
+  assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Feed', { exact: true }), [135, 2175]);
+  assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Windows', { exact: true }), [405, 2175]);
+  assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Pair', { exact: true }), [675, 2175]);
+  assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Status', { exact: true }), [945, 2175]);
+
+  // Exact duration matching must select "5 min", never "15 min"
+  assert.deepEqual(findUiNodeBounds(feedEmptyXml, '5 min', { exact: true }), [370, 650]);
+  assert.deepEqual(findUiNodeBounds(feedEmptyXml, '15 min', { exact: true }), [154, 650]);
+
+  // Confirm substring match without exact: true would have hit feed_empty / feed_title first (proving bug fixed)
+  assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Windows', { exact: false }), [540, 440]);
+  assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Pair', { exact: false }), [540, 440]);
+  assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Feed', { exact: false }), [284, 255]);
 });

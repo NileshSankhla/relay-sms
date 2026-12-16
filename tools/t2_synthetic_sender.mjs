@@ -11,17 +11,27 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import dns from 'node:dns'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import https from 'node:https'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-dns.setDefaultResultOrder('ipv4first')
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
 const ADB = process.env.ADB_BIN || `${process.env.HOME}/Android/Sdk/platform-tools/adb`
 const SERIAL = process.env.ANDROID_SERIAL || 'emulator-5554'
+
+export function isMainModule(metaUrl, entryArg = process.argv[1]) {
+  if (!entryArg) return false
+  const selfPath = fileURLToPath(metaUrl)
+  try {
+    return realpathSync(entryArg) === realpathSync(selfPath)
+  } catch {
+    return path.resolve(entryArg) === path.resolve(selfPath)
+  }
+}
+
 function resolveSupabaseCli() {
   if (process.env.SUPABASE_CLI) return process.env.SUPABASE_CLI
   try {
@@ -36,7 +46,6 @@ function resolveSupabaseCli() {
   }
   return 'supabase'
 }
-const SUPABASE_CLI = resolveSupabaseCli()
 const ADMIN_ORIGIN = 'https://admin.relaysms.invalid'
 const PKG = 'in.relaysms.v2'
 
@@ -118,19 +127,35 @@ function uiDump() {
     .replace(/&gt;/g, '>')
 }
 
-function findBoundsCenter(xml, predicateRe) {
+export function findUiNodeBounds(xml, patternOrPredicate, { exact = false, preferLast = false } = {}) {
   const nodes = xml.match(/<node [^>]+>/g) || []
+  let matched = null
   for (const n of nodes) {
-    if (predicateRe.test(n)) {
-      const m = n.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
-      if (m) {
-        const cx = Math.floor((Number(m[1]) + Number(m[3])) / 2)
-        const cy = Math.floor((Number(m[2]) + Number(m[4])) / 2)
-        return [cx, cy]
-      }
+    let isMatch = false
+    if (patternOrPredicate instanceof RegExp) {
+      if (patternOrPredicate.global || patternOrPredicate.sticky) patternOrPredicate.lastIndex = 0
+      isMatch = patternOrPredicate.test(n)
+    } else if (typeof patternOrPredicate === 'string') {
+      const textMatch = n.match(/\btext="([^"]*)"/)
+      const nodeText = textMatch ? textMatch[1] : ''
+      isMatch = exact
+        ? nodeText === patternOrPredicate
+        : nodeText.toLowerCase().includes(patternOrPredicate.toLowerCase())
+    }
+    if (!isMatch) continue
+    const m = n.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+    if (m) {
+      const cx = Math.floor((Number(m[1]) + Number(m[3])) / 2)
+      const cy = Math.floor((Number(m[2]) + Number(m[4])) / 2)
+      if (!preferLast) return [cx, cy]
+      matched = [cx, cy]
     }
   }
-  return null
+  return matched
+}
+
+function findBoundsCenter(xml, predicateRe) {
+  return findUiNodeBounds(xml, predicateRe)
 }
 
 async function touchFingerOnPrompt(fingerId = 1) {
@@ -143,12 +168,11 @@ function hideImeIfOpen() {
   adbShell('if dumpsys input_method | grep -q mInputShown=true; then input keyevent 4; fi', { allowFail: true })
 }
 
-async function tapText(pattern, { timeoutMs = 12_000, scrollIfNeeded = false } = {}) {
-  const re = pattern instanceof RegExp ? pattern : new RegExp(`text="[^"]*${pattern}[^"]*"`, 'i')
+async function tapText(pattern, { timeoutMs = 12_000, scrollIfNeeded = false, exact = false, preferLast = false } = {}) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     const xml = uiDump()
-    const pt = findBoundsCenter(xml, re)
+    const pt = findUiNodeBounds(xml, pattern, { exact, preferLast })
     if (pt) {
       adbShell(`input tap ${pt[0]} ${pt[1]}`)
       await sleep(500)
@@ -160,7 +184,11 @@ async function tapText(pattern, { timeoutMs = 12_000, scrollIfNeeded = false } =
     }
     await sleep(600)
   }
-  throw Error(`UI element matching ${re} not found within ${timeoutMs}ms`)
+  throw Error(`UI element matching ${String(pattern)} (exact=${exact}) not found within ${timeoutMs}ms`)
+}
+
+async function tapExactText(label, opts = {}) {
+  return tapText(label, { ...opts, exact: true })
 }
 
 async function waitUiContains(substr, timeoutMs = 15_000) {
@@ -247,9 +275,9 @@ function parseKeyVals(line) {
   return out
 }
 
-function makeSupabaseRunner(ref) {
+function makeSupabaseRunner(ref, supabaseCli = resolveSupabaseCli()) {
   function fetchApiKeys() {
-    const out = execFileSync(SUPABASE_CLI, ['projects', 'api-keys', `--remote=${ref}`, '--reveal', '-o', 'json'], {
+    const out = execFileSync(supabaseCli, ['projects', 'api-keys', `--remote=${ref}`, '--reveal', '-o', 'json'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 2 * 1024 * 1024,
@@ -262,7 +290,7 @@ function makeSupabaseRunner(ref) {
   }
   function runSql(sql, { readOnly = false } = {}) {
     const args = ['db', 'query', `--remote=${ref}`, '-o', 'json', readOnly ? '--read-only' : '--yes', sql]
-    const out = execFileSync(SUPABASE_CLI, args, {
+    const out = execFileSync(supabaseCli, args, {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 4 * 1024 * 1024,
@@ -325,6 +353,7 @@ async function httpJson(url, { method = 'POST', headers = {}, body } = {}) {
 }
 
 async function main() {
+  dns.setDefaultResultOrder('ipv4first')
   const args = parseArgs(process.argv.slice(2))
   const allowlist = JSON.parse(await readFile(path.join(ROOT, 'tools/staging-allowlist.json'), 'utf8'))
   if (!args.ref || !allowlist.allowedStagingRefs?.includes(args.ref)) {
@@ -447,7 +476,7 @@ async function main() {
       await tapText(/One-time invite token/i)
       adbShell(`input text ${rInv.json.invite}`)
       hideImeIfOpen()
-      await tapText('Enroll Receiver with Biometric', { scrollIfNeeded: true })
+      await tapExactText('Enroll Receiver with Biometric', { scrollIfNeeded: true })
       await touchFingerOnPrompt(1)
 
       let st = null
@@ -502,9 +531,9 @@ async function main() {
 
       // Bring MainActivity back to Pair tab and tap confirm button
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Pair')
+      await tapExactText('Pair')
       await waitUiContains('Verify In Person')
-      await tapText('Safety Codes Match — Confirm', { scrollIfNeeded: true })
+      await tapExactText('Safety Codes Match — Confirm', { scrollIfNeeded: true })
       await waitUiContains('Paired and confirmed')
 
       // Synthetic sender confirms + admin approves route on hosted relay
@@ -524,7 +553,7 @@ async function main() {
         receiver_fp: rKeys.fp,
       })
       assert.equal(adm.status, 200)
-      await tapText('Done')
+      await tapExactText('Done')
       return `paired route ${s1Id.slice(0, 8)} -> ${rId.slice(0, 8)} active`
     })
 
@@ -533,9 +562,9 @@ async function main() {
     let baselineWakes = 0
 
     await check('T2 Step 3: Receiver opens 5m window (Option B biometric + ForegroundService) & synthetic sender verifies + acks', async () => {
-      await tapText('Windows')
+      await tapExactText('Windows')
       await waitUiContains('Window CLOSED')
-      await tapText('5 min')
+      await tapExactText('5 min')
       await touchFingerOnPrompt(1)
       await waitUiContains('Window OPEN')
 
@@ -650,7 +679,7 @@ async function main() {
       const sent = await sendSyntheticMsg('T2-OTP-112233')
       assert.equal(sent.res.status, 200)
       firstBlobHex = sent.blobHex
-      await tapText('Feed')
+      await tapExactText('Feed')
       await waitUiContains('T2-OTP-112233', 20_000)
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected real FCM wake count > ${baselineWakes}, got ${st.wakes}`)
@@ -658,7 +687,7 @@ async function main() {
       baselineWakes = Number(st.wakes)
       baselineDelivered = Number(st.delivered)
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Clear All')
+      await tapExactText('Clear All')
       await waitUiContains('No relayed SMS yet')
       return `fcmWakes=${st.wakes} delivered=${baselineDelivered} code displayed & cleared`
     })
@@ -673,7 +702,7 @@ async function main() {
       assert.equal(rep.status, 200)
       const st = await assertRejectedIncrease('Replay')
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Feed')
+      await tapExactText('Feed')
       const xml = uiDump()
       assert(!xml.includes('T2-OTP-112233'), 'Replayed code appeared in UI!')
       return `rejected=${st.rejected}`
@@ -684,7 +713,7 @@ async function main() {
       assert.equal(tamp.res.status, 200)
       const st = await assertRejectedIncrease('Tampered')
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Feed')
+      await tapExactText('Feed')
       assert(!uiDump().includes('T2-TAMPER-0000'))
       return `rejected=${st.rejected}`
     })
@@ -713,9 +742,9 @@ async function main() {
       assert(!notifDump.includes('SECRET-SENDER'), 'Sender address leaked into Notification dump!')
 
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Feed')
+      await tapExactText('Feed')
       await waitUiContains('T2-BG-334455', 10_000)
-      await tapText('Clear All')
+      await tapExactText('Clear All')
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected background fcmWakes > ${baselineWakes}, got ${st.wakes}`)
       baselineWakes = Number(st.wakes)
@@ -765,9 +794,9 @@ async function main() {
 
       // Clear delivered code & sync new in-process counters before Case 5.
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Feed')
+      await tapExactText('Feed')
       await waitUiContains('T2-FIX3-445566', 10_000)
-      await tapText('Clear All')
+      await tapExactText('Clear All')
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) >= 1, `Expected revived process fcmWakes >= 1, got ${st.wakes}`)
       assert(Number(st.open) === 1, `Expected revived process open=1, got ${st.open}`)
@@ -803,9 +832,9 @@ async function main() {
 
       await unlockWithPin()
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Feed')
+      await tapExactText('Feed')
       await waitUiContains('T2-LOCK-556677', 10_000)
-      await tapText('Clear All')
+      await tapExactText('Clear All')
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected locked-screen fcmWakes > ${baselineWakes}, got ${st.wakes}`)
       baselineWakes = Number(st.wakes)
@@ -823,7 +852,7 @@ async function main() {
       assert.equal(exp.res.status, 200)
       const sy = await assertRejectedIncrease('Expired')
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Feed')
+      await tapExactText('Feed')
       assert(!uiDump().includes('T2-EXP-778899'))
       return `rejected=${sy.rejected}`
     })
@@ -831,8 +860,8 @@ async function main() {
     await check('T2 Case 7: Message created after explicit Close button is rejected & never shown', async () => {
       await unlockWithPin()
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Windows')
-      await tapText('5 min')
+      await tapExactText('Windows')
+      await tapExactText('5 min')
       await touchFingerOnPrompt(1)
       await waitUiContains('Window OPEN')
 
@@ -853,7 +882,7 @@ async function main() {
       ])
       await postRelay('/v2/mailbox/ack', s1Bearer, { id: win2Meta.id })
 
-      await tapText('Close / Pause Now', { scrollIfNeeded: true })
+      await tapExactText('Close / Pause Now', { scrollIfNeeded: true })
       await touchFingerOnPrompt(1)
       await waitUiContains('Window CLOSED')
       const afterClose = await sendSyntheticMsg('T2-CLOSED-990011', {
@@ -863,7 +892,7 @@ async function main() {
       assert.equal(afterClose.res.status, 200)
       const sy = await assertRejectedIncrease('AfterClose')
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Feed')
+      await tapExactText('Feed')
       assert(!uiDump().includes('T2-CLOSED-990011'))
       return `after-close rejected=${sy.rejected}`
     })
@@ -876,7 +905,7 @@ async function main() {
       const sendAfter = await sendSyntheticMsg('T2-REVOKED-000', { grantId: randHex(16) })
       assert.equal(sendAfter.res.status, 401)
       adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapText('Pair')
+      await tapExactText('Pair')
       const pairedAfter = uiDump()
       assert(pairedAfter.includes('No paired senders yet'), 'Revoked peer still shown in Pair tab after peer_revoked control!')
       return 'sender 401 revoked + peer_revoked control unpinned peer'
@@ -955,7 +984,9 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err)
-  process.exit(1)
-})
+if (isMainModule(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err)
+    process.exit(1)
+  })
+}
