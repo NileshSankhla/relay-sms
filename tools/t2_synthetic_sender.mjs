@@ -189,11 +189,13 @@ function adbShell(cmd, opts = {}) {
 function uiDump() {
   adbShell('uiautomator dump /data/local/tmp/t2_uidump.xml', { allowFail: true })
   return adbShell('cat /data/local/tmp/t2_uidump.xml', { allowFail: true })
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
+    .replace(/&(amp|quot|apos|lt|gt);/g, (entity, name) => ({
+      amp: '&',
+      quot: '"',
+      apos: "'",
+      lt: '<',
+      gt: '>',
+    })[name])
 }
 
 export function findUiNodeBounds(xml, patternOrPredicate, { exact = false, preferLast = false } = {}) {

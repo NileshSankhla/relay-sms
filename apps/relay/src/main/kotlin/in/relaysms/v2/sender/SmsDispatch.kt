@@ -513,11 +513,6 @@ class PushReceiver : com.android.mms.transaction.PushReceiver() {
  * Immediately no-ops in non-SENDER mode; never relays MMS attachments to Supabase.
  */
 class MmsReceiver : MmsReceivedReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (!isSenderModeActive(context)) return
-        super.onReceive(context, intent)
-    }
-
     override fun isAddressBlocked(context: Context, address: String): Boolean =
         !isSenderModeActive(context)
 
