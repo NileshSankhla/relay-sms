@@ -10,10 +10,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import `in`.relaysms.v2.MainActivity
-import `in`.relaysms.v2.R
 import `in`.relaysms.v2.config.AndroidRoleStore
 import `in`.relaysms.v2.config.AppMode
+import `in`.relaysms.v2.ui.RelaySectionActivity
+import org.fossify.messages.R
 
 object Notifications {
     const val CHANNEL_WINDOW = "relaysms_consent_window"
@@ -69,7 +69,7 @@ object Notifications {
         hasTimedOpen: Boolean = false
     ): Notification {
         ensureChannels(context)
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
+        val launchIntent = Intent(context, RelaySectionActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val contentPi = PendingIntent.getActivity(
@@ -122,7 +122,7 @@ object Notifications {
             return
         }
         ensureChannels(context)
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
+        val launchIntent = Intent(context, RelaySectionActivity::class.java).apply {
             putExtra(EXTRA_OPEN_TAB, TAB_FEED)
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -165,7 +165,7 @@ object Notifications {
             return
         }
         ensureChannels(context)
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
+        val launchIntent = Intent(context, RelaySectionActivity::class.java).apply {
             putExtra(EXTRA_THREAD_ID, threadId)
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }

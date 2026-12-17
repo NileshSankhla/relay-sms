@@ -5,7 +5,8 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+    id("com.google.devtools.ksp")
 }
 
 apply(from = rootProject.file("gradle/versioning.gradle.kts"))
@@ -21,7 +22,7 @@ val hasReleaseSigning = keystorePropsFile.isFile &&
     !keystoreProps.getProperty("keyPassword").isNullOrBlank()
 
 android {
-    namespace = "in.relaysms.v2"
+    namespace = "org.fossify.messages"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -50,7 +51,7 @@ android {
     }
 
     buildFeatures {
-        compose = true
+        viewBinding = true
         buildConfig = true
     }
 
@@ -93,7 +94,7 @@ android {
     }
 
     sourceSets {
-        // Test-only probe activity included strictly in debug/r8Verify, never in release.
+        // Test-only probe activities included strictly in debug/r8Verify, never in release.
         getByName("debug") {
             kotlin.directories.add("src/probe/kotlin")
             manifest.srcFile("src/probe/AndroidManifest.xml")
@@ -105,19 +106,31 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(project(":android-core"))
-    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.activity:activity-compose:1.13.0")
+
+    // Pinned upstream FossifyOrg/Messages v1.10.3 dependencies
+    implementation("org.fossify:commons:7.1.3")
+    implementation("org.greenrobot:eventbus:3.3.1")
+    implementation("org.fossify:IndicatorFastScroll:4524cd0b61")
+    implementation("org.fossify:mmslib:1.0.1")
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
+    implementation("androidx.constraintlayout:constraintlayout:2.2.2")
+    implementation("androidx.documentfile:documentfile:1.1.0")
+    implementation("androidx.lifecycle:lifecycle-process:2.10.0")
+    implementation("com.googlecode.ez-vcard:ez-vcard:0.12.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-ktx:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
+
+    // Relay v2 runtime, background delivery, FCM, and QR pairing dependencies
+    implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
-    implementation("androidx.lifecycle:lifecycle-service:2.10.0")
-    implementation("androidx.fragment:fragment:1.8.6")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("com.google.firebase:firebase-messaging:26.0.2")
     implementation("androidx.camera:camera-core:1.4.2")
@@ -125,16 +138,11 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.zxing:core:3.5.3")
-    implementation("org.fossify:mmslib:1.0.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(testFixtures(project(":jvm-core")))
 
     add("r8VerifyImplementation", "androidx.tracing:tracing:1.2.0")
-    add("r8VerifyImplementation", "androidx.compose.ui:ui-test-manifest")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.11.01"))
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation(testFixtures(project(":jvm-core")))
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

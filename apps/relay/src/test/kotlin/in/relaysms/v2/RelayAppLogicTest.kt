@@ -1,18 +1,11 @@
 package `in`.relaysms.v2
 
-import `in`.relaysms.v2.config.AppMode
 import `in`.relaysms.v2.receiver.WindowForegroundService
 import `in`.relaysms.v2.receiver.WindowServicePolicy
 import `in`.relaysms.v2.receiver.WindowServiceSyncState
-import `in`.relaysms.v2.sender.MultipartSmsOutcome
-import `in`.relaysms.v2.sender.MultipartSmsStatusTracker
-import `in`.relaysms.v2.sender.SmsDispatcher
-import `in`.relaysms.v2.sender.SmsIntentParser
-import `in`.relaysms.v2.sender.shouldProcessSmsComponent
 import `in`.relaysms.v2.ui.formatRemainingDuration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import relay.ConsentUiSnapshot
@@ -23,32 +16,6 @@ import relay.PeerConsentView
 import relay.SetupInvitePayload
 
 class RelayAppLogicTest {
-
-    @Test
-    fun roleGuardBlocksSmsProcessingOutsideSenderMode() {
-        assertFalse(shouldProcessSmsComponent(AppMode.UNCONFIGURED))
-        assertFalse(shouldProcessSmsComponent(AppMode.RECEIVER))
-        assertTrue(shouldProcessSmsComponent(AppMode.SENDER))
-    }
-
-    @Test
-    fun smsUriParserHandlesSingleAndMultiRecipientsAndBody() {
-        val parsed = SmsIntentParser.parseSmsUriParts(
-            scheme = "smsto",
-            schemeSpecificPart = "+15551234567,+15559876543?body=Hello%20World",
-            query = "body=Hello%20World"
-        )
-        assertEquals("Hello World" to "+15551234567;+15559876543", parsed)
-
-        val percentAndPlus = SmsIntentParser.parseSmsUriParts(
-            scheme = "sms",
-            schemeSpecificPart = "%2B15550001234,+15557654321?body=1%2B1%20%E2%82%AC%20+tag",
-            query = "body=1%2B1%20%E2%82%AC%20+tag"
-        )
-        assertEquals("1+1 € +tag" to "+15550001234;+15557654321", percentAndPlus)
-        assertEquals("+1555%ZZ", SmsIntentParser.decodeUriPercentComponent("+1555%ZZ"))
-        assertNull(SmsIntentParser.parseSmsUriParts("https", "//example.com", null))
-    }
 
     @Test
     fun setupInviteUriRoundTripsUnifiedFirebaseAppIdForSenderAndReceiver() {
@@ -95,48 +62,6 @@ class RelayAppLogicTest {
             receivedAtMs = 2_000L
         )
         assertFalse(wrongSim.eligible)
-    }
-
-    @Test
-    fun respondViaMessageExtractsExtraTextWithoutRequiringMimeType() {
-        val quickReplyNoMime = SmsIntentParser.parseIntentParts(
-            action = SmsIntentParser.ACTION_RESPOND_VIA_MESSAGE,
-            scheme = "smsto",
-            schemeSpecificPart = "+15551234567",
-            query = null,
-            mimeType = null,
-            extraAddress = null,
-            extraEmail = null,
-            extraSmsBody = null,
-            extraText = "I am in a meeting, call back soon."
-        )
-        assertEquals("I am in a meeting, call back soon." to "+15551234567", quickReplyNoMime)
-
-        val quickReplySmsBody = SmsIntentParser.parseIntentParts(
-            action = SmsIntentParser.ACTION_RESPOND_VIA_MESSAGE,
-            scheme = "sms",
-            schemeSpecificPart = "+15557654321",
-            query = null,
-            mimeType = null,
-            extraAddress = null,
-            extraEmail = null,
-            extraSmsBody = "On my way",
-            extraText = "Fallback ignored"
-        )
-        assertEquals("On my way" to "+15557654321", quickReplySmsBody)
-
-        val sendToWithoutPlainMimeIgnoresExtraText = SmsIntentParser.parseIntentParts(
-            action = "android.intent.action.SENDTO",
-            scheme = "smsto",
-            schemeSpecificPart = "+15551234567",
-            query = null,
-            mimeType = null,
-            extraAddress = null,
-            extraEmail = null,
-            extraSmsBody = null,
-            extraText = "Not plain text"
-        )
-        assertEquals("" to "+15551234567", sendToWithoutPlainMimeIgnoresExtraText)
     }
 
     @Test
@@ -200,57 +125,5 @@ class RelayAppLogicTest {
         )
         assertTrue(WindowServicePolicy.hasTimedOpenWindow(mixedSnap))
         assertEquals(WindowForegroundService.TIMED_POLL_INTERVAL_SECONDS, WindowServicePolicy.pollIntervalSeconds(WindowServicePolicy.hasTimedOpenWindow(mixedSnap)))
-    }
-
-    @Test
-    fun groupThreadRecipientsFormatWithSemicolonAndParseCleanly() {
-        val formatted = SmsDispatcher.formatThreadRecipients(listOf("+15551234567", " +15559876543 ", "", "+15550009999"))
-        assertEquals("+15551234567;+15559876543;+15550009999", formatted)
-        assertEquals(
-            listOf("+15551234567", "+15559876543", "+15550009999"),
-            SmsDispatcher.parseRecipientDestinations(formatted)
-        )
-        assertEquals(
-            listOf("+15551234567", "+15559876543"),
-            SmsDispatcher.parseRecipientDestinations(" +1 555-123-4567 ; +15559876543 , +15551234567 ") { raw ->
-                raw.filter { it == '+' || it in '0'..'9' }
-            }
-        )
-        assertEquals(emptyList<String>(), SmsDispatcher.parseRecipientDestinations(" ; , "))
-    }
-
-    @Test
-    fun multipartSmsStatusTrackerLatchesFailureAndRequiresAllPartsBeforeSent() {
-        val tracker = MultipartSmsStatusTracker(maxEntries = 4)
-
-        // Single-part messages resolve immediately without lingering entries.
-        assertEquals(MultipartSmsOutcome.MARK_SENT, tracker.recordPart("content://sms/1", 0, 1, true))
-        assertEquals(MultipartSmsOutcome.MARK_FAILED, tracker.recordPart("content://sms/2", 0, 1, false))
-        assertEquals(0, tracker.activeCount())
-
-        // Out-of-order all-OK 3-part message only emits MARK_SENT once every distinct part finishes.
-        assertEquals(MultipartSmsOutcome.PENDING, tracker.recordPart("content://sms/10", 2, 3, true))
-        assertEquals(MultipartSmsOutcome.PENDING, tracker.recordPart("content://sms/10", 2, 3, true)) // duplicate part
-        assertEquals(MultipartSmsOutcome.PENDING, tracker.recordPart("content://sms/10", 0, 3, true))
-        assertEquals(MultipartSmsOutcome.MARK_SENT, tracker.recordPart("content://sms/10", 1, 3, true))
-        assertEquals(0, tracker.activeCount())
-
-        // Early failure latches MARK_FAILED; subsequent OK parts must NEVER overwrite to MARK_SENT.
-        assertEquals(MultipartSmsOutcome.MARK_FAILED, tracker.recordPart("content://sms/11", 0, 3, false))
-        assertEquals(MultipartSmsOutcome.PENDING, tracker.recordPart("content://sms/11", 1, 3, true))
-        assertEquals(MultipartSmsOutcome.PENDING, tracker.recordPart("content://sms/11", 2, 3, true))
-        assertEquals(0, tracker.activeCount())
-
-        // Middle failure latches MARK_FAILED immediately and blocks final OK part from marking SENT.
-        assertEquals(MultipartSmsOutcome.PENDING, tracker.recordPart("content://sms/12", 0, 3, true))
-        assertEquals(MultipartSmsOutcome.MARK_FAILED, tracker.recordPart("content://sms/12", 1, 3, false))
-        assertEquals(MultipartSmsOutcome.PENDING, tracker.recordPart("content://sms/12", 2, 3, true))
-        assertEquals(0, tracker.activeCount())
-
-        // Bounded capacity evicts oldest incomplete messages rather than growing unboundedly.
-        for (i in 1..6) {
-            tracker.recordPart("content://sms/${100 + i}", 0, 2, true)
-        }
-        assertTrue(tracker.activeCount() <= 4)
     }
 }

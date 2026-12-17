@@ -32,7 +32,7 @@ class MessagingService : FirebaseMessagingService() {
         when (AndroidRoleStore(applicationContext).mode()) {
             AppMode.SENDER -> handleSenderWake()
             AppMode.RECEIVER -> handleReceiverWake()
-            AppMode.UNCONFIGURED -> Unit
+            AppMode.BOTH, AppMode.UNCONFIGURED -> Unit
         }
     }
 
@@ -109,7 +109,7 @@ class MessagingService : FirebaseMessagingService() {
                     RelaySyncWorker.scheduleOneShotRetry(applicationContext)
                 }
             }
-            AppMode.UNCONFIGURED -> Unit
+            AppMode.BOTH, AppMode.UNCONFIGURED -> Unit
         }
     }
 }
