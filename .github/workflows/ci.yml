@@ -117,7 +117,7 @@ jobs:
       - name: Build Debug & Release APK, run unit tests and Lint
         run: |
           gradle --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
-            :jvm-core:test :relay:testDebugUnitTest \
+            :jvm-core:test :android-core:testDebugUnitTest :relay:testDebugUnitTest \
             :relay:assembleDebug :relay:assembleRelease \
             :relay:lintDebug :relay:lintRelease
       - name: Verify merged release manifest allowlist

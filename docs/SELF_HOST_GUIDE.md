@@ -72,30 +72,32 @@ Follow this guide to deploy your private Supabase + Firebase backend and connect
 
 > **Reminder:** Paired devices stay linked forever. Invites only unlock initial device setup.
 
-1. Download the single signed APK (`relaysms-*.apk`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/NileshSankhla/relay-sms/releases), verify `sha256sum -c SHA256SUMS.txt`, and install that **same APK** on both phones.
-2. Verify a strong biometric (`Class 3` fingerprint / face unlock) is enrolled on the **Receiver** phone.
-3. On the **Sender** phone, turn **OFF** RCS chats in Google Messages (`Profile -> Messages settings -> RCS chats -> Turn on RCS chats: OFF`).
+1. Download the single signed APK (`relaysms-*.apk`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/NileshSankhla/relay-sms/releases), verify `sha256sum -c SHA256SUMS.txt`, and install that **same APK** on every phone.
+2. Verify a strong biometric (`Class 3` fingerprint / face unlock) is enrolled on any phone that will act as **Receiver** (or **Both**).
+3. On any phone that will act as **Sender** (or **Both**), turn **OFF** RCS chats in Google Messages (`Profile -> Messages settings -> RCS chats -> Turn on RCS chats: OFF`).
 4. In the Admin Panel (**Enrollment Invites**):
-   - Select **Receiver**, pick a label and expiry preset (`1h`, `24h`, `7d` default, `30d`, or `Never expire`), click **Issue Invite** -> on the Receiver phone, open **Relay SMS** and tap **Scan Admin Setup QR** (or paste `relaysms://setup#c=...`), enter the phone name, and tap **Enroll Receiver with Biometric**.
-   - Select **Sender**, issue an invite -> on the Sender phone, open **Relay SMS** and tap **Scan Admin Setup QR**, tap **Enroll Sender Phone**, then on the **Messages** / **Diagnostics** tab tap **Set Default SMS** (`ROLE_SMS`), allow Notifications / Phone State / Contacts, and confirm **I Turned Off RCS**.
-5. Click **Clear Invite** in the Admin Panel once both devices show up (wait for **Push Ready** badges under **Devices**, or re-run **Run Integration Check**).
+   - Select **Receiver**, **Sender**, or **Both (Sender + Receiver)**, pick a label and expiry preset (`1h`, `24h`, `7d` default, `30d`, or `Never expire`), and click **Issue Invite** (compound **Both** invites mint distinct Sender and Receiver tokens inside one Setup QR / `relaysms://setup#c=...` link).
+   - On each phone, open **Relay SMS -> three-dot menu -> Relay SMS**, tap **Scan Setup QR** (or paste `relaysms://setup#c=...` -> **Apply Link**), verify **Device Name**, toggle **I have turned off RCS / Chat features in Google Messages** and tap **Set Default SMS** (`ROLE_SMS`) if Sender/Both, and tap **Finish Setup** (confirming `BIOMETRIC_STRONG` if Receiver/Both).
+   - To upgrade a single-role phone later without resetting, open **Relay SMS -> three-dot menu -> Add second role** and scan an invite for the missing role.
+5. Click **Clear Invite** in the Admin Panel once devices appear (wait for **Push Ready** badges under **Devices**, or re-run **Run Integration Check**).
 
 ---
 
 ## Step 6 — Pair in Person, Approve Route & Forward
 
 1. **Bilateral QR Pairing (in person):**
-   - Sender opens **Pair -> Start Bilateral QR Pairing**.
-   - Receiver opens **Pair -> Scan Sender QR**, scans Sender's QR, then Sender taps **2. Scan Receiver's Reply QR**.
-   - Read the 6-word + digit safety codes aloud together and tap **Safety Codes Match — Confirm** on both phones.
+   - Open **Relay SMS -> three-dot menu -> Relay SMS -> three-dot menu -> Pair / Manage devices** (or tap **Pair Device**). Phones enrolled as **Both** choose **Pair to Receive from Sender** or **Pair to Send to Receiver** at the top (a device can never pair a slot with itself).
+   - Sender taps **Show Sender Pairing QR**.
+   - Receiver taps **Scan Sender QR**, scans Sender's QR, then Sender taps **Scan Receiver Reply QR** and scans Receiver's reply QR.
+   - Read the 6-word + digit safety codes aloud together and tap **Confirm Codes Match** on both phones.
 2. **Approve Route:** In the Admin Panel (**Pairs & Routes**), verify matching fingerprints and nonce hash, then click **Approve Route** (status becomes **Route Active Forever**).
 3. **Enable Forwarding & Battery Exclusion:**
-   - On Sender, open **Relay -> Enable SMS Relay Forwarding**, choose SIM scope (`All SIMs` or specific slot), and accept the privacy disclosure (while a window or Always On is active, **every** incoming SMS newer than activation is forwarded—existing inbox history is never sent).
-   - Set Android **Settings -> Apps -> Relay SMS -> Battery -> Unrestricted** on both phones (exclude from Samsung Sleeping / Deep sleeping apps).
-4. **Timed Windows or Always On (Receiver phone):**
-   - Open **Windows** -> pick your paired Sender -> tap **5 min**, **15 min**, **1 hr**, or **24 hr**, **or** toggle **Always On (Forever)** -> confirm with **`BIOMETRIC_STRONG`**.
-   - Incoming texts appear in the **Feed** tab (up to `50` encrypted items, `24h` expiry, 1-tap OTP copy).
-   - Tap **Close / Pause Now** anytime (pauses local grant immediately and clears that sender's feed without a biometric prompt; optional signed close prompt follows).
+   - On Sender, open **Relay SMS -> three-dot menu -> Relay SMS -> SMS Relay Sending**, accept the privacy disclosure (while a window or Always On is active, **every** incoming carrier SMS newer than activation is forwarded—existing inbox history is never sent), and if paired with multiple receivers, toggle individual **Send to &lt;Receiver&gt;** switches as desired.
+   - Set Android **Settings -> Apps -> Relay SMS -> Battery -> Unrestricted** on all phones (exclude from Samsung Sleeping / Deep sleeping apps).
+4. **Timed Windows or Always On (Receiver / Both phone):**
+   - Under **SMS Relay Receiving**, select senders under **From phones** (when paired with 2+ senders), pick **5 min**, **15 min**, **1 hr**, **24 hr**, or **Always On**, and toggle **Relay Receiving** on -> confirm with **`BIOMETRIC_STRONG`**.
+   - Incoming texts appear in **Received Messages** strictly below the controls (up to `50` encrypted items, `24h` expiry, 1-tap OTP copy marked `EXTRA_IS_SENSITIVE`). Because relayed texts never enter Android Telephony or `SmsReceiver`, even **Both**-mode cross-sharing has zero forwarding loops.
+   - Toggle **Relay Receiving** off anytime (closes local grants and clears the receiver feed immediately without a biometric prompt; for a single active sender, an optional biometric prompt lets you send an immediate signed close). When all windows expire or close, the feed auto-clears cleanly.
 
 ## Rolling Back Anytime (Sender Phone)
 

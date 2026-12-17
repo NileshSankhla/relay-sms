@@ -11,10 +11,10 @@ Consent-first, self-hosted, end-to-end sealed SMS relay for Android 14+ (`API 34
 
 Relay SMS is built explicitly for consenting family or self-owned devices to share verification codes and SMS during intentionally opened windows—never covert surveillance:
 
-1. **One Standalone App (`in.relaysms.v2`):** Install the same pure-Compose Material 3 `Relay SMS` APK (`apps/relay/`) on both phones and select **Sender Mode** or **Receiver Mode** at first run (zero Fossify `commons` dependencies or sideloading popups).
-2. **Bilateral In-Person Pairing:** Sender and receiver exchange QR codes face-to-face, compare identical 6-word + digit safety codes, pin public keys locally, and wait for explicit admin route approval. Once approved, paired devices stay linked permanently across restarts and reboots until explicitly unpaired or revoked.
-3. **Receiver-Gated Timed Windows & Always-On Mode:** Receiver unlocks its `BIOMETRIC_STRONG` AndroidKeystore signing key to open **Timed Consent Windows** (`5m`, `15m`, `1h`, `24h`) or toggle **Always On (Forever)** continuous forwarding. A persistent `remoteMessaging` foreground indicator stays visible while any window or Always On is active, with one-tap **Close / Pause Now** (no biometric required).
-4. **Sender Ownership & Clarity:** Sender mode acts as a full Material 3 Default SMS (`ROLE_SMS`) client (conversations, thread view, compose/reply, search, dual-SIM, local MMS). While **Enable SMS Relay Forwarding** is toggled on and a receiver grant is active, every incoming SMS newer than activation is forwarded without hidden filtering—accompanied by an explicit consent disclosure and live **Relay Status Bar**.
+1. **One Standalone App (`in.relaysms.v2`):** Install the same `Relay SMS` APK (`apps/relay/`, built directly on `FossifyOrg/Messages` `1.10.3`) on every phone. The main screen works immediately as a clean SMS/MMS app; open the **three-dot menu -> Relay SMS** (`RelaySectionActivity`) and scan an Admin Setup QR (or paste a `relaysms://setup#c=...` link) for **Sender**, **Receiver**, or **Both (Sender + Receiver)** mode—or upgrade a single-role phone later via **Add second role**. Upstream sideloading checks, `PurchaseThankYouItem`, and `org.fossify.commons.activities.AboutActivity` are stripped and replaced with a neutral GPL-3.0 `RelayAboutActivity`.
+2. **Bilateral In-Person Pairing & Cross-Sharing:** Sender and receiver slots exchange QR codes face-to-face (`Pair / Manage devices`), compare identical 6-word + digit safety codes, pin public keys locally, and wait for explicit admin route approval. Phones enrolled as **Both** can cross-share bidirectionally across two or more devices while never pairing a slot with itself and with **zero forwarding loops** (received relayed SMS stay inside the Keystore-encrypted feed and never re-enter `SmsReceiver` or Telephony). Once approved, paired devices stay linked permanently across restarts and reboots until explicitly unpaired or revoked.
+3. **Receiver-Gated Timed Windows, Always-On & Auto-Clearing Feed:** Receiver unlocks its `BIOMETRIC_STRONG` AndroidKeystore signing key to open **Timed Consent Windows** (`5m`, `15m`, `1h`, `24h`) or **Always On** continuous forwarding for one or more paired senders. A persistent `remoteMessaging` foreground indicator stays visible while any window or Always On is active, with one-tap **Relay Receiving** switch-off (clears local grants and the receiver feed immediately without requiring a biometric prompt). The Keystore-encrypted **Received Messages** feed (`FLAG_SECURE`, up to 50 items / 24h) is shown only while a window is open and **auto-clears** when all windows expire, close locally, or sync finds zero open windows.
+4. **Sender Ownership & Per-Receiver Toggles:** Sender mode provides full Fossify Messages SMS/MMS functionality (conversations, threads, compose/reply, search, dual-SIM, archive/recycle bin, scheduled messages, blocked keywords/numbers). Inside **Relay SMS -> SMS Relay Sending**, toggling forwarding on shows an explicit consent disclosure; when paired with multiple receivers, individual **Send to &lt;Receiver&gt;** toggles let you pause or enable forwarding per receiver independently. Every incoming carrier SMS newer than activation is forwarded to enabled receivers with active grants without hidden content filtering.
 
 ---
 
@@ -59,7 +59,7 @@ flowchart LR
 
 - **Cryptography:** `Ed25519` signatures with domain separators (`relaysms/v2/msg\0`, `relaysms/v2/window\0`, `relaysms/v2/ack\0`), `BLAKE2b-256` (`relaysms/v2/fp\0`) peer fingerprints, `X25519` `crypto_box_seal` (verified across Kotlin `lazysodium` and independent Python `libsodium` vectors in [`fixtures/wire-v2.json`](fixtures/wire-v2.json)).
 - **Hardware Keystore:** Receiver signing key uses `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` (requiring a fresh `BIOMETRIC_STRONG` fingerprint prompt on every window open, extend, Always-On enable, and signed close; local close needs none; permanently invalidated on new biometrics); decryption box key, sender keys, and the receiver's 50-item feed wrap under hardware-backed AES-GCM (`noBackupFilesDir`) with dual-HWM monotonic state integrity.
-- **Role-Isolated Runtime Behavior:** In Receiver mode, `MainActivity` sets `FLAG_SECURE`, notifications stay generic (`"Relayed SMS ready"`), copied codes use `EXTRA_IS_SENSITIVE`, SMS permissions and `ROLE_SMS` are never requested, and `RelaySmsHook` never activates.
+- **Role-Isolated Runtime Behavior:** In Receiver-only mode, `RelaySectionActivity` and `RelayPairActivity` enforce `FLAG_SECURE`, notifications stay generic (`"Relayed SMS ready"`), copied codes use `EXTRA_IS_SENSITIVE`, `MainActivity` skips prompting for `ROLE_SMS` and hides the compose FAB, and `RelaySmsHook` never activates (`AppMode.includesSender()` gate). In `Both` mode, `FLAG_SECURE` stays active on Relay UI screens and relayed messages never enter `SmsReceiver` or Android Telephony, preventing forwarding loops.
 - **Relay Hardening:** Forced RLS on all `relay_private.*` tables, `SECURITY DEFINER` RPCs, `200`-row cap per recipient, `60m` message TTL (`30m` window/ack), `3h` dedupe retention, per-actor isolated rate limits, and `ADMIN_ORIGIN` strict CORS.
 
 ---
@@ -78,7 +78,7 @@ flowchart LR
 
 ## FAQ
 
-- **Do I install different apps on each phone?** No. Install the same `Relay SMS` APK (`in.relaysms.v2`) on both phones and choose **Sender** or **Receiver** at first launch (or scan the role-specific Admin Setup QR). Receiver mode never requests SMS permissions or `ROLE_SMS`.
+- **Do I install different apps on each phone?** No. Install the same `Relay SMS` APK (`in.relaysms.v2`) on every phone, open the **three-dot menu -> Relay SMS**, and scan an Admin Setup QR for **Sender**, **Receiver**, or **Both (Sender + Receiver)**. Receiver-only mode never prompts for `ROLE_SMS` or SMS permissions.
 - **Why must I disable RCS chats on the Sender?** Android only delivers cellular SMS/MMS to `ROLE_SMS`. Encrypted RCS chats in Google Messages bypass Telephony; disabling RCS ensures verification messages fall back to standard SMS.
 - **Will my existing inbox get sent when I enable forwarding?** No. Enabling forwarding sets an enablement watermark timestamp (`receivedAtMs > enabledWatermarkMs`), and older messages never leave the phone.
 - **Do invites expire paired devices?** No. Enrollment invites (configurable `1h`, `24h`, `7d` default, `30d`, up to `525600` min, or `Never expire`) only unlock initial device onboarding. Once paired and route-approved, devices stay linked forever until unpaired or revoked.
@@ -88,13 +88,13 @@ flowchart LR
 
 ## Roadmap
 
-- **Current (`v0.9.0-rc.x`):** Unified standalone Compose APK (`apps/relay`), persistent Timed + Always-On grants, Keystore-encrypted 50-item feed, 5-minute guided Admin Panel + Live Integration Check, and `tools/setup_wizard.mjs`.
+- **Current (`v0.9.0-rc.x`):** Unified `Relay SMS` APK (`apps/relay`, `FossifyOrg/Messages` `1.10.3` / `875091379bae363284cd7db02a1d5a361c11486c` base) with multi-role (`Sender` / `Receiver` / `Both`), per-receiver forwarding toggles, auto-clearing Keystore-encrypted 50-item feed, 5-minute guided Admin Panel + Live Integration Check, and `tools/setup_wizard.mjs`.
 - **Next (`v0.9.x`):** Stage 6 independent adversarial audit + Stage 7 physical-phone verification suite + screenshot updates.
-- **Planned (`v1.0.0`):** Hindi UI strings localization (`values-hi`) and public release after all Stage 7 gates pass.
+- **Planned (`v1.0.0`):** Automatic OTA release update check in `RelayAboutActivity`, Hindi UI strings refinement, and public release after all Stage 7 gates pass.
 
 ---
 
 ## License & Attribution
 
 Relay SMS v2 is licensed under **GNU GPL-3.0-or-later** ([`LICENSE`](LICENSE)).  
-The unified app (`apps/relay/`) uses pure Kotlin & Jetpack Compose with [`org.fossify:mmslib`](https://github.com/FossifyOrg/mmslib) (Apache-2.0) strictly for local Sender-mode Android MMS PDU transport (zero `org.fossify:commons` or Fossify UI code). See [`NOTICE`](NOTICE) and [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md).
+The unified app (`apps/relay/`) is derived from [`FossifyOrg/Messages`](https://github.com/FossifyOrg/Messages) (`1.10.3`, commit `875091379bae363284cd7db02a1d5a361c11486c`, GPL-3.0-or-later) with [`org.fossify:commons`](https://github.com/FossifyOrg/Commons) (`7.1.3`) and [`org.fossify:mmslib`](https://github.com/FossifyOrg/mmslib) (`1.0.1`, Apache-2.0), with upstream sideloading checks, `PurchaseThankYouItem`, and `org.fossify.commons.activities.AboutActivity` removed. See [`NOTICE`](NOTICE) and [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md).

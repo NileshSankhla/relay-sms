@@ -49,6 +49,8 @@ function resolveSupabaseCli() {
 }
 const ADMIN_ORIGIN = 'https://admin.relaysms.invalid'
 const PKG = 'in.relaysms.v2'
+const PROBE_COMPONENT = `${PKG}/in.relaysms.v2.T2HostedProbeActivity`
+const RELAY_SECTION_COMPONENT = `${PKG}/in.relaysms.v2.ui.RelaySectionActivity`
 
 const randHex = (n) => randomBytes(n).toString('hex')
 const sha256Hex = (buf) => createHash('sha256').update(buf).digest('hex')
@@ -322,7 +324,7 @@ async function ensureFinger1Enrolled() {
 
 async function probe(phase, extras = {}, pattern = 'T2_') {
   adb(['logcat', '-c'])
-  const args = ['am', 'start', '-n', `${PKG}/.T2HostedProbeActivity`, '--es', 'phase', phase]
+  const args = ['am', 'start', '-n', PROBE_COMPONENT, '--es', 'phase', phase]
   for (const [k, v] of Object.entries(extras)) {
     args.push('--es', k, String(v))
   }
@@ -564,16 +566,28 @@ async function main() {
     let rQrPayload = null
 
     await check('T2 Step 1: Enroll real emulator receiver with Option B biometric & real FCM token', async () => {
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await waitUiContains('Set Up Relay SMS')
-      await tapText('Receiver Phone')
-      await tapText(/Phone name/i)
+      const fbCfg = firebaseConfig || JSON.parse(
+        adbShell(`run-as ${PKG} cat no_backup/relay_config/instance_config.json`),
+      )
+      const setupObj = {
+        v: 1,
+        role: 'receiver',
+        relayUrl: `${relayUrl}/`,
+        supabaseUrl: baseUrl,
+        supabasePublishableKey: publishableKey,
+        firebaseApiKey: fbCfg.firebaseApiKey || fbCfg.apiKey,
+        firebaseAppId: fbCfg.firebaseAppId || fbCfg.appId,
+        firebaseSenderId: fbCfg.firebaseSenderId || fbCfg.senderId,
+        firebaseProjectId: fbCfg.firebaseProjectId || fbCfg.projectId,
+        inviteToken: rInv.json.invite,
+      }
+      const setupUri = `relaysms://setup#c=${Buffer.from(JSON.stringify(setupObj), 'utf8').toString('base64url')}`
+      adbShell(`am start -a android.intent.action.VIEW -d '${setupUri}' -n ${RELAY_SECTION_COMPONENT}`)
+      await waitUiContains('Role: Receiver')
+      await tapText(/Device Name/i)
       adbShell('input text Pixel10a-T2')
       hideImeIfOpen()
-      await tapText(/One-time invite token/i)
-      adbShell(`input text ${rInv.json.invite}`)
-      hideImeIfOpen()
-      await tapExactText('Enroll Receiver with Biometric', { scrollIfNeeded: true })
+      await tapExactText('Finish Setup', { scrollIfNeeded: true })
       await touchFingerOnPrompt(1)
 
       let st = null
@@ -626,12 +640,13 @@ async function main() {
       assert.equal(s1Keys.fp, kv.peer_fp)
       rKeys = { sign_pk: rQrPayload.sign_pk, box_pk: rQrPayload.box_pk, fp: expectedFp }
 
-      // Bring MainActivity back to Pair tab and tap confirm button
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapExactText('Pair')
-      await waitUiContains('Verify In Person')
-      await tapExactText('Safety Codes Match — Confirm', { scrollIfNeeded: true })
-      await waitUiContains('Paired and confirmed')
+      // Open Pair / Manage devices from RelaySectionActivity and tap Confirm Codes Match
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
+      await tapText(/content-desc="More options"/i)
+      await tapExactText('Pair / Manage devices')
+      await waitUiContains('Verify Safety Codes Match')
+      await tapExactText('Confirm Codes Match', { scrollIfNeeded: true })
+      await waitUiContains('Waiting for Admin Route Approval')
 
       // Synthetic sender confirms + admin approves route on hosted relay
       const nonceHash = sha256Hex(Buffer.from(challengeNonce, 'hex'))
@@ -651,6 +666,7 @@ async function main() {
       })
       assert.equal(adm.status, 200)
       await tapExactText('Done')
+      adbShell('input keyevent 4') // Return to RelaySectionActivity
       return `paired route ${s1Id.slice(0, 8)} -> ${rId.slice(0, 8)} active`
     })
 
@@ -659,11 +675,11 @@ async function main() {
     let baselineWakes = 0
 
     await check('T2 Step 3: Receiver opens 5m window (Option B biometric + ForegroundService) & synthetic sender verifies + acks', async () => {
-      await tapExactText('Windows')
-      await waitUiContains('Window CLOSED')
+      await waitUiContains('Relay Receiving')
       await tapExactText('5 min')
+      await tapExactText('Relay Receiving')
       await touchFingerOnPrompt(1)
-      await waitUiContains('Window OPEN')
+      await waitUiContains('Active')
 
       // Confirm ForegroundService running on emulator
       const svcs = adbShell(`dumpsys activity services ${PKG}/.receiver.WindowForegroundService`)
@@ -713,7 +729,7 @@ async function main() {
 
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       baselineWakes = Number(st.wakes || '0')
-      adbShell(`am start -n ${PKG}/.MainActivity`)
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
       await sleep(700)
       return `grant=${win1Grant.grant_id.slice(0, 8)} seq=${win1Grant.seq}`
     })
@@ -776,16 +792,15 @@ async function main() {
       const sent = await sendSyntheticMsg('T2-OTP-112233')
       assert.equal(sent.res.status, 200)
       firstBlobHex = sent.blobHex
-      await tapExactText('Feed')
       await waitUiContains('T2-OTP-112233', 20_000)
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected real FCM wake count > ${baselineWakes}, got ${st.wakes}`)
       assert(Number(st.delivered) > baselineDelivered)
       baselineWakes = Number(st.wakes)
       baselineDelivered = Number(st.delivered)
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapExactText('Clear All')
-      await waitUiContains('No relayed SMS yet')
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
+      await tapExactText('Clear', { scrollIfNeeded: true })
+      await waitUiContains('Active — waiting for relayed SMS')
       return `fcmWakes=${st.wakes} delivered=${baselineDelivered} code displayed & cleared`
     })
 
@@ -798,8 +813,7 @@ async function main() {
       })
       assert.equal(rep.status, 200)
       const st = await assertRejectedIncrease('Replay')
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapExactText('Feed')
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
       const xml = uiDump()
       assert(!xml.includes('T2-OTP-112233'), 'Replayed code appeared in UI!')
       return `rejected=${st.rejected}`
@@ -809,8 +823,7 @@ async function main() {
       const tamp = await sendSyntheticMsg('T2-TAMPER-0000', { tamper: true })
       assert.equal(tamp.res.status, 200)
       const st = await assertRejectedIncrease('Tampered')
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapExactText('Feed')
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
       assert(!uiDump().includes('T2-TAMPER-0000'))
       return `rejected=${st.rejected}`
     })
@@ -838,10 +851,9 @@ async function main() {
       assert(!notifDump.includes('334455'), 'OTP leaked into Notification dump!')
       assert(!notifDump.includes('SECRET-SENDER'), 'Sender address leaked into Notification dump!')
 
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapExactText('Feed')
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
       await waitUiContains('T2-BG-334455', 10_000)
-      await tapExactText('Clear All')
+      await tapExactText('Clear', { scrollIfNeeded: true })
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected background fcmWakes > ${baselineWakes}, got ${st.wakes}`)
       baselineWakes = Number(st.wakes)
@@ -890,10 +902,9 @@ async function main() {
       assert(newPid && newPid !== oldPid, `Expected revived process PID != ${oldPid}, got '${newPid}'`)
 
       // Clear delivered code & sync new in-process counters before Case 5.
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapExactText('Feed')
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
       await waitUiContains('T2-FIX3-445566', 10_000)
-      await tapExactText('Clear All')
+      await tapExactText('Clear', { scrollIfNeeded: true })
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) >= 1, `Expected revived process fcmWakes >= 1, got ${st.wakes}`)
       assert(Number(st.open) === 1, `Expected revived process open=1, got ${st.open}`)
@@ -928,10 +939,9 @@ async function main() {
       assert(!notifDump.includes('BANK-LOCK'), 'Address leaked in locked-screen notifications!')
 
       await unlockWithPin()
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapExactText('Feed')
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
       await waitUiContains('T2-LOCK-556677', 10_000)
-      await tapExactText('Clear All')
+      await tapExactText('Clear', { scrollIfNeeded: true })
       const st = parseKeyVals(await probe('dump_status', {}, 'T2_STATUS'))
       assert(Number(st.wakes) > baselineWakes, `Expected locked-screen fcmWakes > ${baselineWakes}, got ${st.wakes}`)
       baselineWakes = Number(st.wakes)
@@ -948,19 +958,18 @@ async function main() {
       const exp = await sendSyntheticMsg('T2-EXP-778899', { createdMs: win1Grant.expires_at_ms + 1000 })
       assert.equal(exp.res.status, 200)
       const sy = await assertRejectedIncrease('Expired')
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapExactText('Feed')
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
       assert(!uiDump().includes('T2-EXP-778899'))
       return `rejected=${sy.rejected}`
     })
 
     await check('T2 Case 7: Message created after explicit Close button is rejected & never shown', async () => {
       await unlockWithPin()
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapExactText('Windows')
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
       await tapExactText('5 min')
+      await tapExactText('Relay Receiving')
       await touchFingerOnPrompt(1)
-      await waitUiContains('Window OPEN')
+      await waitUiContains('Active')
 
       let win2Meta = null
       for (let i = 0; i < 15; i++) {
@@ -979,17 +988,16 @@ async function main() {
       ])
       await postRelay('/v2/mailbox/ack', s1Bearer, { id: win2Meta.id })
 
-      await tapExactText('Close / Pause Now', { scrollIfNeeded: true })
+      await tapExactText('Relay Receiving')
       await touchFingerOnPrompt(1)
-      await waitUiContains('Window CLOSED')
+      await waitUiContains('Off •')
       const afterClose = await sendSyntheticMsg('T2-CLOSED-990011', {
         grantId: w2Grant.grant_id,
         createdMs: Date.now() + 2000,
       })
       assert.equal(afterClose.res.status, 200)
       const sy = await assertRejectedIncrease('AfterClose')
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapExactText('Feed')
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
       assert(!uiDump().includes('T2-CLOSED-990011'))
       return `after-close rejected=${sy.rejected}`
     })
@@ -1001,10 +1009,10 @@ async function main() {
       assert.equal(Number(sy.open), 0)
       const sendAfter = await sendSyntheticMsg('T2-REVOKED-000', { grantId: randHex(16) })
       assert.equal(sendAfter.res.status, 401)
-      adbShell(`am start -n ${PKG}/.MainActivity`)
-      await tapExactText('Pair')
+      adbShell(`am start -n ${RELAY_SECTION_COMPONENT}`)
+      await tapExactText('Pair Device')
       const pairedAfter = uiDump()
-      assert(pairedAfter.includes('No paired senders yet'), 'Revoked peer still shown in Pair tab after peer_revoked control!')
+      assert(pairedAfter.includes('No paired devices yet.'), 'Revoked peer still shown in Pair screen after peer_revoked control!')
       return 'sender 401 revoked + peer_revoked control unpinned peer'
     })
 
