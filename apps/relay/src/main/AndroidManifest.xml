@@ -286,7 +286,8 @@
         <receiver
             android:name=".receivers.MmsReceiver"
             android:exported="true"
-            android:taskAffinity="com.klinker.android.messaging.MMS_RECEIVED" />
+            android:taskAffinity="com.klinker.android.messaging.MMS_RECEIVED"
+            tools:ignore="ExportedReceiver" />
 
         <receiver
             android:name=".receivers.MarkAsReadReceiver"
