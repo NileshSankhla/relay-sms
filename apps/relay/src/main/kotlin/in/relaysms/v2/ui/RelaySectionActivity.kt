@@ -70,8 +70,9 @@ internal fun evaluateReceiverTickerTick(
     hasFeedItems: Boolean,
     hasExpiredFeedItems: Boolean
 ): ReceiverTickerAction {
+    val soonestExpiryMs = snap.soonestExpiryMs
     val expiredNow = (!snap.isAnyWindowOpen && (uiShowsActiveOrFeed || hasFeedItems)) ||
-        (snap.soonestExpiryMs != null && nowWallMs >= snap.soonestExpiryMs)
+        (soonestExpiryMs != null && nowWallMs >= soonestExpiryMs)
     val openCountChanged = snap.openCount != displayedOpenCount
     return ReceiverTickerAction(
         clearExpiredFeedAndSync = expiredNow,
