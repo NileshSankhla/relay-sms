@@ -1,9 +1,9 @@
 import { STRINGS } from './strings.js';
 import type {
   DeviceLifecycleKind,
-  DeviceRole,
   FirebasePublicConfig,
   Installation,
+  InviteRoleChoice,
   InviteTtlPreset,
   Route,
   RouteStatusKind,
@@ -230,9 +230,15 @@ export function validateInviteInput(
   roleRaw: string,
   labelRaw: string,
   ttlRaw: string | number,
-): { ok: true; role: DeviceRole; label: string; ttlMinutes: number } | { ok: false; error: string } {
-  const role: DeviceRole | null =
-    roleRaw === 'sender' ? 'sender' : roleRaw === 'receiver' ? 'receiver' : null;
+): { ok: true; role: InviteRoleChoice; label: string; ttlMinutes: number } | { ok: false; error: string } {
+  const role: InviteRoleChoice | null =
+    roleRaw === 'sender'
+      ? 'sender'
+      : roleRaw === 'receiver'
+        ? 'receiver'
+        : roleRaw === 'both'
+          ? 'both'
+          : null;
   if (!role) {
     return { ok: false, error: STRINGS.errors.requestFailed };
   }
@@ -254,6 +260,17 @@ export function validateInviteInput(
   }
 
   return { ok: true, role, label, ttlMinutes: ttl };
+}
+
+export function formatInviteRoleBadge(role: InviteRoleChoice): string {
+  switch (role) {
+    case 'sender':
+      return STRINGS.invites.roleBadgeSender;
+    case 'receiver':
+      return STRINGS.invites.roleBadgeReceiver;
+    case 'both':
+      return STRINGS.invites.roleBadgeBoth;
+  }
 }
 
 export function formatInviteTtl(ttlMinutes: number): string {

@@ -12,6 +12,7 @@ const {
   extractSupabaseProjectRef,
   formatCountdownMs,
   formatHexGroups,
+  formatInviteRoleBadge,
   formatInviteTtl,
   formatTimestamp,
   getActiveRoutesForReceiver,
@@ -167,6 +168,46 @@ test('validateInviteInput enforces 1..32 Unicode code points, no control chars, 
   assert.equal(validateInviteInput('sender', 'ok', 525601).ok, false);
   assert.equal(validateInviteInput('sender', 'ok', '12.5').ok, false);
   assert.equal(validateInviteInput('other', 'ok', 10).ok, false);
+  assert.deepEqual(validateInviteInput('both', 'My Phone', 10080), {
+    ok: true,
+    role: 'both',
+    label: 'My Phone',
+    ttlMinutes: 10080,
+  });
+  assert.deepEqual(validateInviteInput('both', '  Dual Device  ', '0'), {
+    ok: true,
+    role: 'both',
+    label: 'Dual Device',
+    ttlMinutes: 0,
+  });
+  assert.equal(validateInviteInput('both', '', 10).ok, false);
+});
+
+test('AdminSessionStore stores and wipes dual-role IssuedInvite tokens and formatInviteRoleBadge formats all roles', () => {
+  const store = new AdminSessionStore(() => 1_700_000_000_000);
+  const sender = 'a'.repeat(64);
+  const receiver = 'b'.repeat(64);
+  store.setIssuedInvite({
+    invite: sender,
+    role: 'both',
+    label: 'Dual Phone',
+    ttlMinutes: 10080,
+    issuedAtMs: 1_700_000_000_000,
+    senderInvite: sender,
+    receiverInvite: receiver,
+  });
+  const stored = store.getIssuedInvite();
+  assert(stored);
+  assert.equal(stored.role, 'both');
+  assert.equal(stored.senderInvite, sender);
+  assert.equal(stored.receiverInvite, receiver);
+  store.clearSession();
+  assert.equal(store.getIssuedInvite(), null);
+
+  assert.equal(formatInviteRoleBadge('sender'), STRINGS.invites.roleBadgeSender);
+  assert.equal(formatInviteRoleBadge('receiver'), STRINGS.invites.roleBadgeReceiver);
+  assert.equal(formatInviteRoleBadge('both'), STRINGS.invites.roleBadgeBoth);
+  assert.match(formatInviteRoleBadge('both'), /both/i);
 });
 
 test('Supabase ref extraction, dashboard links, CLI command builder, invite presets, and device lifecycle classification', () => {

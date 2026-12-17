@@ -208,3 +208,56 @@ test('parseGoogleServicesJson and buildSetupBundle support unified in.relaysms.v
     null,
   );
 });
+
+test('buildSetupBundle encodes compound role=both payload into one Setup QR and link and rejects invalid pairs', () => {
+  const cfg = sanitizePublicRuntimeConfig({
+    supabaseUrl: 'https://demo.supabase.co',
+    publishableKey: 'sb_publishable_demo_public_key_12345',
+    firebase: {
+      projectId: 'unified-proj-1',
+      senderId: '112233445566',
+      apiKey: 'AIzaSyUnifiedPublicKey123456',
+      appId: '1:112233445566:android:9999888877776666',
+      senderAppId: '',
+      receiverAppId: '',
+    },
+  });
+  assert(cfg);
+  assert.equal(hasFirebaseForRole(cfg, 'both'), true);
+
+  const sender = 'a'.repeat(64);
+  const receiver = 'b'.repeat(64);
+  const bothBundle = buildSetupBundle(cfg, 'both', {
+    sender: sender.toUpperCase(),
+    receiver,
+  });
+  assert(bothBundle);
+
+  const parsed = JSON.parse(bothBundle.json);
+  assert.equal(parsed.v, 1);
+  assert.equal(parsed.role, 'both');
+  assert.equal(parsed.relayUrl, 'https://demo.supabase.co/functions/v1/relay/');
+  assert.equal(parsed.supabaseUrl, 'https://demo.supabase.co');
+  assert.equal(parsed.supabasePublishableKey, 'sb_publishable_demo_public_key_12345');
+  assert.equal(parsed.firebaseApiKey, 'AIzaSyUnifiedPublicKey123456');
+  assert.equal(parsed.firebaseAppId, '1:112233445566:android:9999888877776666');
+  assert.equal(parsed.firebaseSenderId, '112233445566');
+  assert.equal(parsed.firebaseProjectId, 'unified-proj-1');
+  assert.equal(parsed.senderInviteToken, sender);
+  assert.equal(parsed.receiverInviteToken, receiver);
+  assert.equal('inviteToken' in parsed, false);
+
+  assert(bothBundle.uri.startsWith('relaysms://setup#c='));
+  const decodedJson = Buffer.from(bothBundle.uri.slice('relaysms://setup#c='.length), 'base64url').toString('utf8');
+  assert.equal(decodedJson, bothBundle.json);
+
+  const qr = encodeQrCode(bothBundle.json);
+  assert(qr.version >= 15 && qr.version <= 25);
+
+  assert.equal(buildSetupBundle(cfg, 'both', { sender, receiver: sender }), null);
+  assert.equal(buildSetupBundle(cfg, 'both', { sender, receiver: sender.toUpperCase() }), null);
+  assert.equal(buildSetupBundle(cfg, 'both', { sender: 'short', receiver }), null);
+  assert.equal(buildSetupBundle(cfg, 'both', { sender, receiver: 'z'.repeat(64) }), null);
+  assert.equal(buildSetupBundle(cfg, 'both', sender), null);
+  assert.equal(buildSetupBundle(cfg, 'sender', { sender, receiver }), null);
+});

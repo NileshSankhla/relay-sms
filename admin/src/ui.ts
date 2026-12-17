@@ -14,6 +14,7 @@ import {
   extractSupabaseProjectRef,
   formatCountdownMs,
   formatHexGroups,
+  formatInviteRoleBadge,
   formatInviteTtl,
   formatTimestamp,
   getActiveRoutesForReceiver,
@@ -39,6 +40,7 @@ import type {
   HealthState,
   Installation,
   IntegrationDiagnosticReport,
+  InviteRoleChoice,
   RouteStatusKind,
   RuntimeConfig,
   WizardDraftConfig,
@@ -1438,7 +1440,9 @@ export class AdminPanelController {
     optSender.value = 'sender';
     const optReceiver = el('option', undefined, STRINGS.invites.roleReceiver);
     optReceiver.value = 'receiver';
-    roleSelect.append(optSender, optReceiver);
+    const optBoth = el('option', undefined, STRINGS.invites.roleBoth);
+    optBoth.value = 'both';
+    roleSelect.append(optSender, optReceiver, optBoth);
     roleGroup.append(roleSelect);
 
     const labelGroup = el('label', 'field-label', STRINGS.invites.labelField);
@@ -1509,21 +1513,65 @@ export class AdminPanelController {
 
         submitBtn.disabled = true;
         try {
-          const invite = await this.api.createInvite(token, {
-            role: parsed.role,
-            label: parsed.label,
-            ttl_minutes: parsed.ttlMinutes,
-          });
-          this.store.setIssuedInvite({
-            invite,
-            role: parsed.role,
-            label: parsed.label,
-            ttlMinutes: parsed.ttlMinutes,
-            issuedAtMs: Date.now(),
-          });
-          labelInput.value = '';
-          this.setStatus(STRINGS.invites.createdNotice, 'ok');
-          await this.refreshDashboard();
+          if (parsed.role === 'both') {
+            const senderInvite = await this.api.createInvite(token, {
+              role: 'sender',
+              label: parsed.label,
+              ttl_minutes: parsed.ttlMinutes,
+            });
+            let receiverInvite: string;
+            try {
+              receiverInvite = await this.api.createInvite(token, {
+                role: 'receiver',
+                label: parsed.label,
+                ttl_minutes: parsed.ttlMinutes,
+              });
+            } catch (err: unknown) {
+              if (err instanceof ApiError && err.status === 401) {
+                throw err;
+              }
+              // Preserve the single-use sender invite in RAM so it is not lost on partial failure.
+              this.store.setIssuedInvite({
+                invite: senderInvite,
+                role: 'sender',
+                label: parsed.label,
+                ttlMinutes: parsed.ttlMinutes,
+                issuedAtMs: Date.now(),
+              });
+              const detail = err instanceof ApiError ? err.message : STRINGS.errors.requestFailed;
+              this.setStatus(`${STRINGS.invites.bothPartialErrorPrefix} ${detail}`, 'error');
+              this.render();
+              return;
+            }
+            this.store.setIssuedInvite({
+              invite: senderInvite,
+              role: 'both',
+              label: parsed.label,
+              ttlMinutes: parsed.ttlMinutes,
+              issuedAtMs: Date.now(),
+              senderInvite,
+              receiverInvite,
+            });
+            labelInput.value = '';
+            this.setStatus(STRINGS.invites.createdBothNotice, 'ok');
+            await this.refreshDashboard();
+          } else {
+            const invite = await this.api.createInvite(token, {
+              role: parsed.role,
+              label: parsed.label,
+              ttl_minutes: parsed.ttlMinutes,
+            });
+            this.store.setIssuedInvite({
+              invite,
+              role: parsed.role,
+              label: parsed.label,
+              ttlMinutes: parsed.ttlMinutes,
+              issuedAtMs: Date.now(),
+            });
+            labelInput.value = '';
+            this.setStatus(STRINGS.invites.createdNotice, 'ok');
+            await this.refreshDashboard();
+          }
         } finally {
           submitBtn.disabled = false;
         }
@@ -1535,17 +1583,34 @@ export class AdminPanelController {
     const issued = this.store.getIssuedInvite();
     if (issued) {
       const box = el('div', 'invite-reveal');
+      const bothPair =
+        issued.role === 'both' && issued.senderInvite && issued.receiverInvite
+          ? { sender: issued.senderInvite, receiver: issued.receiverInvite }
+          : null;
+
       box.append(
         el('div', 'invite-reveal-title', STRINGS.invites.oneTimeTitle),
         el(
           'p',
           'meta-text',
-          `${issued.role} · ${issued.label} · ${formatInviteTtl(issued.ttlMinutes)}`,
+          `${formatInviteRoleBadge(issued.role)} · ${issued.label} · ${formatInviteTtl(issued.ttlMinutes)}`,
         ),
-        el('code', 'mono-block', issued.invite),
       );
+      if (bothPair) {
+        const senderGroup = el('div', 'field-label', STRINGS.invites.senderTokenLabel);
+        senderGroup.append(el('code', 'mono-block', bothPair.sender));
+        const receiverGroup = el('div', 'field-label', STRINGS.invites.receiverTokenLabel);
+        receiverGroup.append(el('code', 'mono-block', bothPair.receiver));
+        box.append(senderGroup, receiverGroup);
+      } else {
+        box.append(el('code', 'mono-block', issued.invite));
+      }
 
-      const bundle = buildSetupBundle(this.store.getConfig(), issued.role, issued.invite);
+      const bundle = bothPair
+        ? buildSetupBundle(this.store.getConfig(), 'both', bothPair)
+        : issued.role === 'both'
+          ? null
+          : buildSetupBundle(this.store.getConfig(), issued.role, issued.invite);
       if (bundle) {
         const setupCard = el('div', 'setup-qr-wrap');
         setupCard.append(
@@ -1600,11 +1665,26 @@ export class AdminPanelController {
         });
         btns.append(copySetupBtn);
       }
-      const copyBtn = el('button', 'btn btn-secondary', STRINGS.invites.copyButton);
-      copyBtn.type = 'button';
-      copyBtn.addEventListener('click', () => {
-        void this.copyToClipboard(issued.invite, STRINGS.invites.copiedNotice);
-      });
+      if (bothPair) {
+        const copySenderBtn = el('button', 'btn btn-secondary', STRINGS.invites.copySenderButton);
+        copySenderBtn.type = 'button';
+        copySenderBtn.addEventListener('click', () => {
+          void this.copyToClipboard(bothPair.sender, STRINGS.invites.copiedSenderNotice);
+        });
+        const copyReceiverBtn = el('button', 'btn btn-secondary', STRINGS.invites.copyReceiverButton);
+        copyReceiverBtn.type = 'button';
+        copyReceiverBtn.addEventListener('click', () => {
+          void this.copyToClipboard(bothPair.receiver, STRINGS.invites.copiedReceiverNotice);
+        });
+        btns.append(copySenderBtn, copyReceiverBtn);
+      } else {
+        const copyBtn = el('button', 'btn btn-secondary', STRINGS.invites.copyButton);
+        copyBtn.type = 'button';
+        copyBtn.addEventListener('click', () => {
+          void this.copyToClipboard(issued.invite, STRINGS.invites.copiedNotice);
+        });
+        btns.append(copyBtn);
+      }
 
       const clearBtn = el('button', 'btn btn-danger-outline', STRINGS.invites.clearButton);
       clearBtn.type = 'button';
@@ -1614,7 +1694,7 @@ export class AdminPanelController {
         this.render();
       });
 
-      btns.append(copyBtn, clearBtn);
+      btns.append(clearBtn);
       box.append(btns);
       card.append(box);
     }
@@ -2020,4 +2100,4 @@ export class AdminPanelController {
   }
 }
 
-export type { DeviceRole };
+export type { DeviceRole, InviteRoleChoice };

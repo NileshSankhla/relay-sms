@@ -1,4 +1,5 @@
 export type DeviceRole = 'sender' | 'receiver';
+export type InviteRoleChoice = DeviceRole | 'both';
 
 export interface FirebasePublicConfig {
   projectId: string;
@@ -89,10 +90,12 @@ export interface AuditListResponse {
 
 export interface IssuedInvite {
   invite: string;
-  role: DeviceRole;
+  role: InviteRoleChoice;
   label: string;
   ttlMinutes: number;
   issuedAtMs: number;
+  senderInvite?: string;
+  receiverInvite?: string;
 }
 
 export type AuthStage = 'signed_out' | 'mfa_verify' | 'mfa_enroll' | 'authenticated';
