@@ -173,22 +173,65 @@ data class InstanceConfig(
     }
 }
 
+/**
+ * Parsed Admin setup payload for single-role (`sender` / `receiver`) or compound dual-role (`both`) enrollment.
+ */
 data class SetupInvitePayload(
     val version: Int = InstanceConfig.SCHEMA_VERSION,
     val role: String,
     val instanceConfig: InstanceConfig,
-    val inviteToken: String
+    val inviteToken: String = "",
+    val senderInviteToken: String? = null,
+    val receiverInviteToken: String? = null
 ) {
     init {
         if (version != InstanceConfig.SCHEMA_VERSION) {
             throw SetupConfigException(SetupErrorKind.WRONG_VERSION, "Unsupported setup payload version $version")
         }
-        if (role != "sender" && role != "receiver") {
-            throw SetupConfigException(SetupErrorKind.WRONG_ROLE, "Setup payload role must be sender or receiver")
+        if (role !in VALID_ROLES) {
+            throw SetupConfigException(SetupErrorKind.WRONG_ROLE, "Setup payload role must be sender, receiver, or both")
         }
-        if (!inviteToken.matches(INVITE_HEX_RE)) {
-            throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Invite token must be 64 hex chars")
+        if (role == ROLE_BOTH) {
+            if (senderInviteToken == null || !senderInviteToken.matches(INVITE_HEX_RE)) {
+                throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Sender invite token must be 64 hex chars")
+            }
+            if (receiverInviteToken == null || !receiverInviteToken.matches(INVITE_HEX_RE)) {
+                throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Receiver invite token must be 64 hex chars")
+            }
+            if (senderInviteToken == receiverInviteToken) {
+                throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Sender and receiver invite tokens must be distinct")
+            }
+            if (inviteToken.isNotEmpty() && !inviteToken.matches(INVITE_HEX_RE)) {
+                throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Invite token must be 64 hex chars")
+            }
+        } else {
+            if (!inviteToken.matches(INVITE_HEX_RE)) {
+                throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Invite token must be 64 hex chars")
+            }
+            if (senderInviteToken != null && !senderInviteToken.matches(INVITE_HEX_RE)) {
+                throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Sender invite token must be 64 hex chars")
+            }
+            if (receiverInviteToken != null && !receiverInviteToken.matches(INVITE_HEX_RE)) {
+                throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Receiver invite token must be 64 hex chars")
+            }
         }
+    }
+
+    /** Returns true when this setup payload provisions both Sender and Receiver roles. */
+    fun isBothRole(): Boolean = role == ROLE_BOTH
+
+    /** Returns the invite token for the Sender slot when this payload includes Sender, or null otherwise. */
+    fun effectiveSenderInvite(): String? = when (role) {
+        ROLE_SENDER -> inviteToken
+        ROLE_BOTH -> senderInviteToken
+        else -> null
+    }
+
+    /** Returns the invite token for the Receiver slot when this payload includes Receiver, or null otherwise. */
+    fun effectiveReceiverInvite(): String? = when (role) {
+        ROLE_RECEIVER -> inviteToken
+        ROLE_BOTH -> receiverInviteToken
+        else -> null
     }
 
     fun toCompactJson(): String {
@@ -204,7 +247,15 @@ data class SetupInvitePayload(
             w.name("firebaseAppId").value(instanceConfig.firebaseAppId)
             w.name("firebaseSenderId").value(instanceConfig.firebaseSenderId)
             w.name("firebaseProjectId").value(instanceConfig.firebaseProjectId)
-            w.name("inviteToken").value(inviteToken)
+            if (inviteToken.isNotEmpty()) {
+                w.name("inviteToken").value(inviteToken)
+            }
+            if (senderInviteToken != null) {
+                w.name("senderInviteToken").value(senderInviteToken)
+            }
+            if (receiverInviteToken != null) {
+                w.name("receiverInviteToken").value(receiverInviteToken)
+            }
             w.endObject()
         }
         return sw.toString()
@@ -217,6 +268,10 @@ data class SetupInvitePayload(
     }
 
     companion object {
+        private const val ROLE_SENDER = "sender"
+        private const val ROLE_RECEIVER = "receiver"
+        private const val ROLE_BOTH = "both"
+        private val VALID_ROLES = setOf(ROLE_SENDER, ROLE_RECEIVER, ROLE_BOTH)
         private val INVITE_HEX_RE = Regex("^[0-9a-f]{64}$")
 
         fun parse(rawInput: String, expectedRole: String? = null): SetupInvitePayload {
@@ -238,26 +293,51 @@ data class SetupInvitePayload(
                 throw SetupConfigException(SetupErrorKind.WRONG_VERSION, "Unsupported setup version $version")
             }
             val role = requireStringField(obj, "role").trim().lowercase()
-            if (role != "sender" && role != "receiver") {
+            if (role !in VALID_ROLES) {
                 throw SetupConfigException(SetupErrorKind.WRONG_ROLE, "Invalid role in setup payload")
             }
-            if (expectedRole != null && role != expectedRole) {
+            val normalizedExpected = expectedRole?.trim()?.lowercase()
+            if (normalizedExpected != null && role != normalizedExpected) {
                 throw SetupConfigException(
                     SetupErrorKind.WRONG_ROLE,
-                    "Setup payload is for $role, expected $expectedRole"
+                    "Setup payload is for $role, expected $normalizedExpected"
                 )
             }
             val config = extractInstanceConfig(obj, role = role)
-            val inviteToken = requireStringField(obj, "inviteToken").trim().lowercase()
-            if (!inviteToken.matches(INVITE_HEX_RE)) {
-                throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Invite token must be 64 hex chars")
+            return if (role == ROLE_BOTH) {
+                val senderInviteToken = optionalStringField(obj, "senderInviteToken")?.trim()?.lowercase()
+                if (senderInviteToken == null || !senderInviteToken.matches(INVITE_HEX_RE)) {
+                    throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Sender invite token must be 64 hex chars")
+                }
+                val receiverInviteToken = optionalStringField(obj, "receiverInviteToken")?.trim()?.lowercase()
+                if (receiverInviteToken == null || !receiverInviteToken.matches(INVITE_HEX_RE)) {
+                    throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Receiver invite token must be 64 hex chars")
+                }
+                val optionalInvite = optionalStringField(obj, "inviteToken")?.trim()?.lowercase().orEmpty()
+                SetupInvitePayload(
+                    version = version,
+                    role = role,
+                    instanceConfig = config,
+                    inviteToken = optionalInvite,
+                    senderInviteToken = senderInviteToken,
+                    receiverInviteToken = receiverInviteToken
+                )
+            } else {
+                val inviteToken = requireStringField(obj, "inviteToken").trim().lowercase()
+                if (!inviteToken.matches(INVITE_HEX_RE)) {
+                    throw SetupConfigException(SetupErrorKind.INVALID_INVITE, "Invite token must be 64 hex chars")
+                }
+                val senderInviteToken = optionalStringField(obj, "senderInviteToken")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                val receiverInviteToken = optionalStringField(obj, "receiverInviteToken")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                SetupInvitePayload(
+                    version = version,
+                    role = role,
+                    instanceConfig = config,
+                    inviteToken = inviteToken,
+                    senderInviteToken = senderInviteToken,
+                    receiverInviteToken = receiverInviteToken
+                )
             }
-            return SetupInvitePayload(
-                version = version,
-                role = role,
-                instanceConfig = config,
-                inviteToken = inviteToken
-            )
         }
 
         private fun extractEncodedSetupJson(uriText: String): String {
@@ -313,7 +393,7 @@ private fun extractInstanceConfig(obj: JsonObject, role: String?): InstanceConfi
         el.asJsonObject
     }
     val legacyAppKeys = when (role) {
-        "sender" -> listOf("senderAppId", "firebaseSenderAppId", "receiverAppId", "firebaseReceiverAppId")
+        "sender", "both" -> listOf("senderAppId", "firebaseSenderAppId", "receiverAppId", "firebaseReceiverAppId")
         "receiver" -> listOf("receiverAppId", "firebaseReceiverAppId", "senderAppId", "firebaseSenderAppId")
         else -> listOf("senderAppId", "firebaseSenderAppId", "receiverAppId", "firebaseReceiverAppId")
     }
@@ -372,6 +452,15 @@ private fun resolveStringCandidate(candidates: List<Pair<JsonObject, String>>, c
     }
     return firstPresent
         ?: throw SetupConfigException(SetupErrorKind.INVALID_FORMAT, "Missing field '$canonicalName'")
+}
+
+private fun optionalStringField(obj: JsonObject, name: String): String? {
+    val el = obj.get(name) ?: return null
+    if (el.isJsonNull) return null
+    if (!el.isJsonPrimitive || !el.asJsonPrimitive.isString) {
+        throw SetupConfigException(SetupErrorKind.INVALID_FORMAT, "Field '$name' must be a string")
+    }
+    return el.asString
 }
 
 private fun requireStringField(obj: JsonObject, name: String): String =

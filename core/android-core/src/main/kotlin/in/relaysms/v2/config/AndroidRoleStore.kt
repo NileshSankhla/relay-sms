@@ -6,15 +6,42 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
+/**
+ * Configured device role(s): unconfigured, Sender-only, Receiver-only, or dual-slot Both.
+ */
 enum class AppMode {
     UNCONFIGURED,
     SENDER,
-    RECEIVER
+    RECEIVER,
+    BOTH;
+
+    /** Returns true when the Sender role is active ([SENDER] or [BOTH]). */
+    fun includesSender(): Boolean = this == SENDER || this == BOTH
+
+    /** Returns true when the Receiver role is active ([RECEIVER] or [BOTH]). */
+    fun includesReceiver(): Boolean = this == RECEIVER || this == BOTH
+
+    /** Returns the combined mode produced by granting [added] on top of this mode. */
+    fun withAddedRole(added: AppMode): AppMode {
+        val hasSender = includesSender() || added.includesSender()
+        val hasReceiver = includesReceiver() || added.includesReceiver()
+        return when {
+            hasSender && hasReceiver -> BOTH
+            hasSender -> SENDER
+            hasReceiver -> RECEIVER
+            else -> UNCONFIGURED
+        }
+    }
+}
+
+internal fun parsePersistedAppMode(raw: String): AppMode {
+    val trimmed = raw.trim()
+    return AppMode.entries.firstOrNull { it.name == trimmed } ?: AppMode.UNCONFIGURED
 }
 
 /**
- * Persists the active device mode ([AppMode.SENDER] or [AppMode.RECEIVER]) atomically under `noBackupFilesDir`.
- * Defaults fail-closed to [AppMode.UNCONFIGURED] when missing or unreadable.
+ * Persists the active device mode ([AppMode.SENDER], [AppMode.RECEIVER], or [AppMode.BOTH]) atomically
+ * under `noBackupFilesDir`. Defaults fail-closed to [AppMode.UNCONFIGURED] when missing or unreadable.
  */
 class AndroidRoleStore(
     context: Context,
@@ -27,8 +54,8 @@ class AndroidRoleStore(
     fun mode(): AppMode = synchronized(ioLock) {
         if (!Files.isRegularFile(rolePath)) return@synchronized AppMode.UNCONFIGURED
         return@synchronized runCatching {
-            val raw = String(Files.readAllBytes(rolePath), StandardCharsets.UTF_8).trim()
-            AppMode.entries.firstOrNull { it.name == raw } ?: AppMode.UNCONFIGURED
+            val raw = String(Files.readAllBytes(rolePath), StandardCharsets.UTF_8)
+            parsePersistedAppMode(raw)
         }.getOrDefault(AppMode.UNCONFIGURED)
     }
 
