@@ -15,6 +15,7 @@ import android.provider.Telephony
 import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import com.google.android.material.chip.Chip
 import `in`.relaysms.v2.config.AndroidRoleStore
 import `in`.relaysms.v2.config.AppMode
@@ -56,6 +57,28 @@ import relay.ReceiverErrorCode
 import relay.SetupConfigException
 import relay.SetupInvitePayload
 
+internal data class ReceiverTickerAction(
+    val clearExpiredFeedAndSync: Boolean,
+    val refreshReceiverUi: Boolean
+)
+
+internal fun evaluateReceiverTickerTick(
+    snap: ConsentUiSnapshot,
+    nowWallMs: Long,
+    displayedOpenCount: Int,
+    uiShowsActiveOrFeed: Boolean,
+    hasFeedItems: Boolean,
+    hasExpiredFeedItems: Boolean
+): ReceiverTickerAction {
+    val expiredNow = (!snap.isAnyWindowOpen && (uiShowsActiveOrFeed || hasFeedItems)) ||
+        (snap.soonestExpiryMs != null && nowWallMs >= snap.soonestExpiryMs)
+    val openCountChanged = snap.openCount != displayedOpenCount
+    return ReceiverTickerAction(
+        clearExpiredFeedAndSync = expiredNow,
+        refreshReceiverUi = expiredNow || openCountChanged || hasExpiredFeedItems
+    )
+}
+
 /**
  * Main native Fossify XML control center for Relay SMS across UNCONFIGURED, SENDER, RECEIVER, and BOTH roles.
  */
@@ -76,6 +99,8 @@ class RelaySectionActivity : SimpleActivity() {
     private val selectedSenderIds = LinkedHashSet<String>()
     private var senderSelectionInitialized = false
     private var receivingOpBusy = false
+    private var lastDisplayedOpenCount = 0
+    private var tickerClearInFlight = false
 
     private val tickHandler = Handler(Looper.getMainLooper())
     private var tickerRunning = false
@@ -88,27 +113,53 @@ class RelaySectionActivity : SimpleActivity() {
                 return
             }
             val snap = receiverRuntime.consentSnapshot()
-            val soonest = snap.soonestExpiryMs
             val now = System.currentTimeMillis()
-            if (soonest != null && now >= soonest) {
-                ioExecutor.execute {
-                    receiverRuntime.clearFeedIfNoOpenWindows()
-                    val refreshed = receiverRuntime.consentSnapshot()
-                    runOnUiThread {
-                        if (isDestroyed || isFinishing) return@runOnUiThread
-                        WindowForegroundService.syncServiceForOpenWindows(applicationContext, refreshed)
-                        refreshReceiverSection()
-                    }
-                }
-            } else {
-                updateReceiverCountdownSubtitle(snap, now)
-                if (receiverRuntime.currentFeed().any { it.expiresAtMs <= now }) {
-                    ioExecutor.execute {
-                        receiverRuntime.feedModel().pruneExpired(now)
-                        runOnUiThread {
-                            if (!isDestroyed && !isFinishing) refreshReceiverSection()
+            val feed = receiverRuntime.currentFeed()
+            val action = evaluateReceiverTickerTick(
+                snap = snap,
+                nowWallMs = now,
+                displayedOpenCount = lastDisplayedOpenCount,
+                uiShowsActiveOrFeed = binding.relayReceiverMasterSwitch.isChecked || binding.relayFeedSection.isVisible,
+                hasFeedItems = feed.isNotEmpty(),
+                hasExpiredFeedItems = feed.any { it.expiresAtMs <= now }
+            )
+            when {
+                action.clearExpiredFeedAndSync -> {
+                    if (!tickerClearInFlight) {
+                        tickerClearInFlight = true
+                        ioExecutor.execute {
+                            receiverRuntime.clearFeedIfNoOpenWindows()
+                            val refreshed = receiverRuntime.consentSnapshot()
+                            runOnUiThread {
+                                tickerClearInFlight = false
+                                if (isDestroyed || isFinishing) return@runOnUiThread
+                                WindowForegroundService.syncServiceForOpenWindows(applicationContext, refreshed)
+                                refreshReceiverSection()
+                                syncTickerState()
+                            }
                         }
                     }
+                }
+                action.refreshReceiverUi -> {
+                    if (feed.any { it.expiresAtMs <= now }) {
+                        ioExecutor.execute {
+                            receiverRuntime.feedModel().pruneExpired(now)
+                            val refreshed = receiverRuntime.consentSnapshot()
+                            runOnUiThread {
+                                if (isDestroyed || isFinishing) return@runOnUiThread
+                                WindowForegroundService.syncServiceForOpenWindows(applicationContext, refreshed)
+                                refreshReceiverSection()
+                                syncTickerState()
+                            }
+                        }
+                    } else {
+                        WindowForegroundService.syncServiceForOpenWindows(applicationContext, snap)
+                        refreshReceiverSection()
+                        syncTickerState()
+                    }
+                }
+                else -> {
+                    updateReceiverCountdownSubtitle(snap, now)
                 }
             }
             if (tickerRunning) {
@@ -334,7 +385,7 @@ class RelaySectionActivity : SimpleActivity() {
                 R.id.chip_duration_always_on -> DURATION_ALWAYS_ON
                 else -> ConsentStateModel.ALLOWED_OPEN_DURATIONS_MS[0]
             }
-            applyThemeColors()
+            applyReceiverThemeColors()
         }
 
         binding.relayReceiverMasterHolder.setOnClickListener {
@@ -653,7 +704,6 @@ class RelaySectionActivity : SimpleActivity() {
         if (snap.forwardingEnabled) {
             settings.setForwardingEnabled(false)
             senderRuntime.notifyChanged()
-            refreshSenderSection()
             return
         }
 
@@ -669,13 +719,11 @@ class RelaySectionActivity : SimpleActivity() {
                 settings.setForwardingEnabled(true)
                 RelaySenderRuntime.initializeApp(applicationContext)
                 senderRuntime.notifyChanged()
-                refreshSenderSection()
             }
         } else {
             settings.setForwardingEnabled(true)
             RelaySenderRuntime.initializeApp(applicationContext)
             senderRuntime.notifyChanged()
-            refreshSenderSection()
         }
     }
 
@@ -911,8 +959,6 @@ class RelaySectionActivity : SimpleActivity() {
         if (showSetup) refreshSetupSection()
         if (showSender) refreshSenderSection()
         if (showReceiver) refreshReceiverSection()
-
-        applyThemeColors()
     }
 
     private fun refreshSetupSection() {
@@ -936,33 +982,34 @@ class RelaySectionActivity : SimpleActivity() {
 
         val payload = pendingSetupPayload
         binding.relaySetupPreviewHolder.beVisibleIf(payload != null)
-        if (payload == null) return
+        if (payload != null) {
+            val addsReceiver = !mode.includesReceiver() && payload.effectiveReceiverInvite() != null
+            val addsSender = !mode.includesSender() && payload.effectiveSenderInvite() != null
+            val roleTitle = when {
+                addsReceiver && addsSender -> getString(R.string.relay_setup_role_both)
+                addsSender -> getString(R.string.relay_setup_role_sender)
+                addsReceiver -> getString(R.string.relay_setup_role_receiver)
+                else -> payload.role
+            }
+            binding.relaySetupRoleSummary.text = getString(
+                if (isAddSecond) R.string.relay_setup_adding_summary_format else R.string.relay_setup_summary_format,
+                roleTitle,
+                payload.instanceConfig.qrOrigin()
+            )
 
-        val addsReceiver = !mode.includesReceiver() && payload.effectiveReceiverInvite() != null
-        val addsSender = !mode.includesSender() && payload.effectiveSenderInvite() != null
-        val roleTitle = when {
-            addsReceiver && addsSender -> getString(R.string.relay_setup_role_both)
-            addsSender -> getString(R.string.relay_setup_role_sender)
-            addsReceiver -> getString(R.string.relay_setup_role_receiver)
-            else -> payload.role
+            binding.relaySetupRcsHolder.beVisibleIf(addsSender)
+            binding.relaySetupRcsSwitch.isChecked = setupRcsConfirmed
+            binding.relaySetupDefaultSmsBtn.beVisibleIf(addsSender && !isDefaultSmsAppHeld())
+
+            val bioReady = BiometricCryptoHelper.isStrongBiometricReady(this)
+            binding.relaySetupBiometricStatus.beVisibleIf(addsReceiver)
+            binding.relaySetupBiometricStatus.setText(
+                if (bioReady) R.string.relay_setup_biometric_ready else R.string.relay_setup_biometric_needed
+            )
+            binding.relaySetupSecuritySettingsBtn.beVisibleIf(addsReceiver && !bioReady)
+            binding.relayFinishSetupBtn.isEnabled = !setupBusy && (!addsReceiver || bioReady)
         }
-        binding.relaySetupRoleSummary.text = getString(
-            if (isAddSecond) R.string.relay_setup_adding_summary_format else R.string.relay_setup_summary_format,
-            roleTitle,
-            payload.instanceConfig.qrOrigin()
-        )
-
-        binding.relaySetupRcsHolder.beVisibleIf(addsSender)
-        binding.relaySetupRcsSwitch.isChecked = setupRcsConfirmed
-        binding.relaySetupDefaultSmsBtn.beVisibleIf(addsSender && !isDefaultSmsAppHeld())
-
-        val bioReady = BiometricCryptoHelper.isStrongBiometricReady(this)
-        binding.relaySetupBiometricStatus.beVisibleIf(addsReceiver)
-        binding.relaySetupBiometricStatus.setText(
-            if (bioReady) R.string.relay_setup_biometric_ready else R.string.relay_setup_biometric_needed
-        )
-        binding.relaySetupSecuritySettingsBtn.beVisibleIf(addsReceiver && !bioReady)
-        binding.relayFinishSetupBtn.isEnabled = !setupBusy && (!addsReceiver || bioReady)
+        applySetupThemeColors()
     }
 
     private fun refreshSenderSection() {
@@ -983,6 +1030,9 @@ class RelaySectionActivity : SimpleActivity() {
         binding.relaySenderReadinessHolder.beVisibleIf(showSmsPrompt || showPairPrompt)
 
         val settings = senderRuntime.settings()
+        if (pairedReceivers.size <= 1 && settings.disabledReceivers().isNotEmpty()) {
+            settings.clearDisabledReceivers()
+        }
         val snap = settings.snapshot()
         binding.relaySenderMasterSwitch.isChecked = snap.forwardingEnabled
 
@@ -1018,6 +1068,7 @@ class RelaySectionActivity : SimpleActivity() {
                 binding.relaySenderReceiversContainer.removeAllViews()
             }
         }
+        applySenderThemeColors()
     }
 
     private fun populateSenderReceiverToggles(pairedReceivers: List<PairedPeerInfo>) {
@@ -1049,7 +1100,6 @@ class RelaySectionActivity : SimpleActivity() {
                 settings.setReceiverForwardingEnabled(peer.id, next)
                 rowBinding.receiverToggleSwitch.isChecked = next
                 senderRuntime.notifyChanged()
-                refreshSenderSection()
             }
             binding.relaySenderReceiversContainer.addView(rowBinding.root)
         }
@@ -1078,12 +1128,16 @@ class RelaySectionActivity : SimpleActivity() {
         binding.relayReceiverControlsHolder.beVisibleIf(hasPeers)
 
         if (!hasPeers) {
+            lastDisplayedOpenCount = 0
             binding.relayFeedSection.beGone()
+            binding.relayFeedListContainer.removeAllViews()
+            applyReceiverThemeColors()
             return
         }
 
         val consent = receiverRuntime.consentSnapshot()
         val isOpen = consent.isAnyWindowOpen
+        lastDisplayedOpenCount = consent.openCount
 
         if (pairedSenders.size == 1) {
             selectedSenderIds.clear()
@@ -1176,9 +1230,12 @@ class RelaySectionActivity : SimpleActivity() {
         } else {
             binding.relayFeedListContainer.removeAllViews()
         }
+        applyReceiverThemeColors()
     }
 
     private fun populateReceiverSenderChips(pairedSenders: List<PairedPeerInfo>, locked: Boolean) {
+        val primary = getProperPrimaryColor()
+        val textColor = getProperTextColor()
         binding.relayReceiverSenderChips.removeAllViews()
         for (peer in pairedSenders) {
             val chip = Chip(this).apply {
@@ -1188,6 +1245,7 @@ class RelaySectionActivity : SimpleActivity() {
                 isChecked = peer.id in selectedSenderIds
                 isEnabled = !locked
                 alpha = if (locked) 0.6f else 1f
+                styleChip(this, primary, textColor)
                 setOnCheckedChangeListener { _, checked ->
                     if (locked) return@setOnCheckedChangeListener
                     if (checked) {
@@ -1234,7 +1292,10 @@ class RelaySectionActivity : SimpleActivity() {
             return
         }
         val snap = receiverRuntime.consentSnapshot()
-        val needsTicker = WindowServicePolicy.hasTimedOpenWindow(snap) || receiverRuntime.currentFeed().isNotEmpty()
+        val uiShowsActiveOrFeed = binding.relayReceiverMasterSwitch.isChecked || binding.relayFeedSection.isVisible
+        val needsTicker = WindowServicePolicy.hasTimedOpenWindow(snap) ||
+            receiverRuntime.currentFeed().isNotEmpty() ||
+            uiShowsActiveOrFeed
         if (needsTicker && !tickerRunning) {
             tickerRunning = true
             tickHandler.postDelayed(tickRunnable, 1_000L)
@@ -1248,42 +1309,45 @@ class RelaySectionActivity : SimpleActivity() {
         tickHandler.removeCallbacks(tickRunnable)
     }
 
-    private fun applyThemeColors() {
+    private fun applySetupThemeColors() {
         val primary = getProperPrimaryColor()
         val textColor = getProperTextColor()
-
-        updateTextColors(binding.relayNestedScrollview)
-
-        arrayOf(
-            binding.relaySetupSectionLabel,
-            binding.relaySenderSectionLabel,
-            binding.relayReceiverSectionLabel,
-            binding.relayFeedSectionLabel
-        ).forEach { it.setTextColor(primary) }
-
+        updateTextColors(binding.relaySetupContainer)
+        binding.relaySetupSectionLabel.setTextColor(primary)
         binding.relaySetupError.setTextColor(ContextCompat.getColor(this, org.fossify.commons.R.color.md_red_500))
-        binding.relaySenderErrorBanner.setTextColor(ContextCompat.getColor(this, org.fossify.commons.R.color.md_red_500))
-        binding.relayReceiverErrorBanner.setTextColor(ContextCompat.getColor(this, org.fossify.commons.R.color.md_red_500))
-
         binding.relaySetupCard.applyFossifyCardBorder(textColor)
-        binding.relaySenderReadinessHolder.applyFossifyCardBorder(textColor)
-        binding.relayReceiverEmptyPairHolder.applyFossifyCardBorder(textColor)
-        binding.relaySenderErrorBanner.applyFossifyCardBorder(textColor)
-        binding.relayReceiverErrorBanner.applyFossifyCardBorder(textColor)
-
         binding.relayScanSetupQrBtn.applyFossifyPrimaryStyle(primary)
         binding.relayFinishSetupBtn.applyFossifyPrimaryStyle(primary)
-
         binding.relayApplySetupLinkBtn.applyFossifyOutlinedStyle(primary)
         binding.relaySetupDefaultSmsBtn.applyFossifyOutlinedStyle(primary)
         binding.relaySetupSecuritySettingsBtn.applyFossifyOutlinedStyle(primary)
+        binding.relaySetupCancelBtn.setTextColor(primary)
+        binding.relaySetupProgress.setIndicatorColor(primary)
+    }
+
+    private fun applySenderThemeColors() {
+        val primary = getProperPrimaryColor()
+        val textColor = getProperTextColor()
+        updateTextColors(binding.relaySenderContainer)
+        binding.relaySenderSectionLabel.setTextColor(primary)
+        binding.relaySenderErrorBanner.setTextColor(ContextCompat.getColor(this, org.fossify.commons.R.color.md_red_500))
+        binding.relaySenderReadinessHolder.applyFossifyCardBorder(textColor)
+        binding.relaySenderErrorBanner.applyFossifyCardBorder(textColor)
         binding.relaySenderSetDefaultSmsBtn.applyFossifyOutlinedStyle(primary)
         binding.relaySenderPairDeviceBtn.applyFossifyOutlinedStyle(primary)
-        binding.relayReceiverPairDeviceBtn.applyFossifyOutlinedStyle(primary)
+    }
 
-        binding.relaySetupCancelBtn.setTextColor(primary)
+    private fun applyReceiverThemeColors() {
+        val primary = getProperPrimaryColor()
+        val textColor = getProperTextColor()
+        updateTextColors(binding.relayReceiverContainer)
+        binding.relayReceiverSectionLabel.setTextColor(primary)
+        binding.relayFeedSectionLabel.setTextColor(primary)
+        binding.relayReceiverErrorBanner.setTextColor(ContextCompat.getColor(this, org.fossify.commons.R.color.md_red_500))
+        binding.relayReceiverEmptyPairHolder.applyFossifyCardBorder(textColor)
+        binding.relayReceiverErrorBanner.applyFossifyCardBorder(textColor)
+        binding.relayReceiverPairDeviceBtn.applyFossifyOutlinedStyle(primary)
         binding.relayFeedClearBtn.setTextColor(primary)
-        binding.relaySetupProgress.setIndicatorColor(primary)
 
         for (i in 0 until binding.relayReceiverSenderChips.childCount) {
             (binding.relayReceiverSenderChips.getChildAt(i) as? Chip)?.let {

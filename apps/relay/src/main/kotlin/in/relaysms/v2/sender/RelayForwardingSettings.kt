@@ -20,6 +20,12 @@ internal fun filterEnabledReceivers(
     disabledReceivers: Set<String>
 ): List<String> = readyIds.filter { it !in disabledReceivers }
 
+internal fun resolveEligibleReadyReceivers(
+    totalPairedCount: Int,
+    readyIds: List<String>,
+    disabledReceivers: Set<String>
+): List<String> = if (totalPairedCount <= 1) readyIds else filterEnabledReceivers(readyIds, disabledReceivers)
+
 /**
  * Local-only owner preferences for SMS forwarding.
  * Never synced to the relay and never stores SMS content, phone numbers, keys, or tokens.
@@ -79,6 +85,12 @@ class RelayForwardingSettings(context: Context) {
                 updated.add(receiverId)
             }
             prefs.edit().putStringSet(KEY_DISABLED_RECEIVERS, updated).apply()
+        }
+    }
+
+    fun clearDisabledReceivers() {
+        synchronized(counterLock) {
+            prefs.edit().remove(KEY_DISABLED_RECEIVERS).apply()
         }
     }
 

@@ -448,6 +448,9 @@ class RelaySenderRuntime(
         val ok = pm.unpair(receiverId)
         if (ok) {
             settings.setReceiverForwardingEnabled(receiverId, true)
+            if (pairedReceivers().size <= 1) {
+                settings.clearDisabledReceivers()
+            }
         }
         reloadHealthCheck()
         notifyChanged()
@@ -511,12 +514,19 @@ class RelaySenderRuntime(
             val ob = synchronized(lifecycleLock) { outbox } ?: return@run false
             val peers = pairedReceivers()
             if (peers.isEmpty() || !roleObserver.isSmsRoleHeld()) return@run false
-            if (peers.none { settings.isReceiverForwardingEnabled(it.id) }) return@run false
+            if (peers.size == 1) {
+                if (settings.disabledReceivers().isNotEmpty()) {
+                    settings.clearDisabledReceivers()
+                }
+            } else if (peers.none { settings.isReceiverForwardingEnabled(it.id) }) {
+                return@run false
+            }
 
-            fun readyEnabledIds(): List<String> = filterEnabledReceivers(
-                peers.filter { proto.ready(it.id) }.map { it.id },
-                settings.disabledReceivers()
-            ).filter { settings.isReceiverForwardingEnabled(it) }
+            fun readyEnabledIds(): List<String> = resolveEligibleReadyReceivers(
+                totalPairedCount = peers.size,
+                readyIds = peers.filter { proto.ready(it.id) }.map { it.id },
+                disabledReceivers = settings.disabledReceivers()
+            )
 
             var readyIds = readyEnabledIds()
             if (readyIds.isEmpty()) {

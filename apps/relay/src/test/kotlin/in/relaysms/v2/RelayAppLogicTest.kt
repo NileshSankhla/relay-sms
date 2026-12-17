@@ -7,6 +7,8 @@ import `in`.relaysms.v2.receiver.WindowServiceSyncState
 import `in`.relaysms.v2.receiver.shouldClearReceiverFeedOnSync
 import `in`.relaysms.v2.sender.filterEnabledReceivers
 import `in`.relaysms.v2.sender.isSmsHookEligible
+import `in`.relaysms.v2.sender.resolveEligibleReadyReceivers
+import `in`.relaysms.v2.ui.evaluateReceiverTickerTick
 import `in`.relaysms.v2.ui.formatRemainingDuration
 import org.fossify.messages.activities.shouldPromptSmsRoleOnLaunch
 import org.junit.Assert.assertEquals
@@ -146,6 +148,24 @@ class RelayAppLogicTest {
         assertEquals(readyIds, filterEnabledReceivers(readyIds, emptySet()))
         assertEquals(listOf("receiver_1", "receiver_3"), filterEnabledReceivers(readyIds, setOf("receiver_2")))
         assertEquals(emptyList<String>(), filterEnabledReceivers(readyIds, readyIds.toSet()))
+
+        // When only 1 paired receiver remains, stale disable flags must never silently trap forwarding
+        assertEquals(
+            listOf("receiver_1"),
+            resolveEligibleReadyReceivers(
+                totalPairedCount = 1,
+                readyIds = listOf("receiver_1"),
+                disabledReceivers = setOf("receiver_1")
+            )
+        )
+        assertEquals(
+            listOf("receiver_2"),
+            resolveEligibleReadyReceivers(
+                totalPairedCount = 2,
+                readyIds = listOf("receiver_1", "receiver_2"),
+                disabledReceivers = setOf("receiver_1")
+            )
+        )
     }
 
     @Test
@@ -167,5 +187,67 @@ class RelayAppLogicTest {
         assertFalse(shouldClearReceiverFeedOnSync(openCount = 0, feedItemCount = 0))
         assertFalse(shouldClearReceiverFeedOnSync(openCount = 1, feedItemCount = 2))
         assertFalse(shouldClearReceiverFeedOnSync(openCount = 2, feedItemCount = 0))
+    }
+
+    @Test
+    fun receiverTickerDetectsFilteredExpiryAndOpenCountDrop() {
+        val peerA = PairedPeerInfo("aa".repeat(16), "Phone A", "bb".repeat(16), "acorn", "00001")
+        val peerB = PairedPeerInfo("cc".repeat(16), "Phone B", "dd".repeat(16), "birch", "00002")
+
+        // When ConsentStateModel.snapshot() already filtered out expired grants, soonestExpiryMs is null
+        // and openCount is 0, while UI still shows switch ON / feed visible -> ticker MUST clear & refresh.
+        val closedSnap = ConsentUiSnapshot(
+            peers = emptyList(),
+            isAnyWindowOpen = false,
+            openCount = 0,
+            soonestExpiryMs = null,
+            isFailed = false,
+            isRepairRequired = false,
+            isAlwaysOnActive = false
+        )
+        val expiryTick = evaluateReceiverTickerTick(
+            snap = closedSnap,
+            nowWallMs = 500_000L,
+            displayedOpenCount = 1,
+            uiShowsActiveOrFeed = true,
+            hasFeedItems = true,
+            hasExpiredFeedItems = false
+        )
+        assertTrue(expiryTick.clearExpiredFeedAndSync)
+        assertTrue(expiryTick.refreshReceiverUi)
+
+        // When 1 of 2 open windows expires, openCount drops 2 -> 1 -> refreshReceiverUi must fire
+        val oneLeftSnap = ConsentUiSnapshot(
+            peers = listOf(PeerConsentView(peerB, true, "g2", 600_000L, 600_000L, emptyList(), emptyList(), true)),
+            isAnyWindowOpen = true,
+            openCount = 1,
+            soonestExpiryMs = 900_000L,
+            isFailed = false,
+            isRepairRequired = false,
+            isAlwaysOnActive = false
+        )
+        val dropTick = evaluateReceiverTickerTick(
+            snap = oneLeftSnap,
+            nowWallMs = 300_000L,
+            displayedOpenCount = 2,
+            uiShowsActiveOrFeed = true,
+            hasFeedItems = false,
+            hasExpiredFeedItems = false
+        )
+        assertFalse(dropTick.clearExpiredFeedAndSync)
+        assertTrue(dropTick.refreshReceiverUi)
+
+        // Normal active tick with matching openCount and unexpired feed does not force full view rebuild
+        val steadyTick = evaluateReceiverTickerTick(
+            snap = oneLeftSnap,
+            nowWallMs = 300_000L,
+            displayedOpenCount = 1,
+            uiShowsActiveOrFeed = true,
+            hasFeedItems = true,
+            hasExpiredFeedItems = false
+        )
+        assertFalse(steadyTick.clearExpiredFeedAndSync)
+        assertFalse(steadyTick.refreshReceiverUi)
+        assertTrue(peerA.id != peerB.id)
     }
 }
