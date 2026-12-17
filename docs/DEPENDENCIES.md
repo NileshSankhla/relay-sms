@@ -1,6 +1,6 @@
 # Pinned Dependencies, Licenses, and Offline Reproducible Builds
 
-Every build, test, and verification dependency in Relay SMS v2 is pinned to an exact version, constrained in `gradle/verification-metadata.xml` (**664** SHA-256 verified components under `<verify-metadata>true</verify-metadata>`), and verified against local Gradle / npm caches.
+Every build, test, and verification dependency in Relay SMS v2 is pinned to an exact version, constrained in `gradle/verification-metadata.xml` (**666** SHA-256 verified components under `<verify-metadata>true</verify-metadata>`), and verified against local Gradle / npm caches.
 
 ## 1. JVM Core (`core/jvm-core/build.gradle`)
 
@@ -29,7 +29,7 @@ Runtime (`implementation`) contains **zero** native libraries or desktop JNA jar
 1. Ensure Gradle `9.8.2`, JDK `21+`, and Android SDK platforms `android-36` + `android-37.2` (`build-tools;36.0.0`) are installed.
 2. Create `local.properties` (gitignored) with `sdk.dir=/path/to/Android/Sdk`.
 3. Public instance and Firebase options are supplied dynamically at first run (no `google-services.json` required at build time).
-4. All **664** Gradle artifact SHA-256 checksums live in `gradle/verification-metadata.xml` (`<verify-metadata>true</verify-metadata>`).
+4. All **666** Gradle artifact SHA-256 checksums live in `gradle/verification-metadata.xml` (`<verify-metadata>true</verify-metadata>`).
 
 ## 3. Relay & SQL Test Suite (`package.json` + `package-lock.json`)
 
