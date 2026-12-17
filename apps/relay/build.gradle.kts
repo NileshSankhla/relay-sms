@@ -111,6 +111,13 @@ ksp {
 }
 
 dependencies {
+    constraints {
+        implementation("androidx.savedstate:savedstate:1.5.0")
+        implementation("androidx.savedstate:savedstate-android:1.5.0")
+        implementation("androidx.savedstate:savedstate-ktx:1.5.0")
+        implementation("androidx.collection:collection:1.6.0")
+    }
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation(project(":android-core"))
 
     // Pinned upstream FossifyOrg/Messages v1.10.3 dependencies
