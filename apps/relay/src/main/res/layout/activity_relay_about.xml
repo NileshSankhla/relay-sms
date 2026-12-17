@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/about_coordinator"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <org.fossify.commons.views.MyAppBarLayout
+        android:id="@+id/about_appbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/about_toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:background="@color/color_primary"
+            app:title="@string/about"
+            app:titleTextAppearance="@style/AppTheme.ActionBar.TitleTextStyle" />
+
+    </org.fossify.commons.views.MyAppBarLayout>
+
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/about_nested_scrollview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:scrollbars="none"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+        <LinearLayout
+            android:id="@+id/about_holder"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/about_header_holder"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingStart="@dimen/big_margin"
+                android:paddingTop="@dimen/big_margin"
+                android:paddingEnd="@dimen/big_margin"
+                android:paddingBottom="@dimen/bigger_margin">
+
+                <ImageView
+                    android:id="@+id/about_app_icon"
+                    android:layout_width="@dimen/list_icon_size_extra_large"
+                    android:layout_height="@dimen/list_icon_size_extra_large"
+                    android:contentDescription="@string/relay_sms_menu_title"
+                    android:src="@mipmap/ic_launcher" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/about_app_name"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/normal_margin"
+                    android:text="@string/relay_sms_menu_title"
+                    android:textSize="@dimen/extra_big_text_size"
+                    android:textStyle="bold" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/about_app_version"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/small_margin"
+                    android:alpha="0.7"
+                    android:textSize="@dimen/normal_text_size"
+                    tools:text="Version 2.0.0" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/about_app_description"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/normal_margin"
+                    android:alpha="0.85"
+                    android:gravity="center"
+                    android:text="@string/relay_about_description"
+                    android:textSize="@dimen/normal_text_size" />
+
+            </LinearLayout>
+
+            <include
+                android:id="@+id/about_header_divider"
+                layout="@layout/divider" />
+
+            <TextView
+                android:id="@+id/about_updates_section_label"
+                style="@style/SettingsSectionLabelStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/relay_about_app_info_section" />
+
+            <RelativeLayout
+                android:id="@+id/about_check_updates_holder"
+                style="@style/SettingsHolderTextViewStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/about_check_updates_label"
+                    style="@style/SettingsTextLabelStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/relay_about_check_updates" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/about_check_updates_value"
+                    style="@style/SettingsTextValueStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@+id/about_check_updates_label"
+                    android:text="@string/relay_about_check_updates_summary" />
+
+            </RelativeLayout>
+
+            <RelativeLayout
+                android:id="@+id/about_license_holder"
+                style="@style/SettingsHolderTextViewStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/about_license_label"
+                    style="@style/SettingsTextLabelStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/relay_about_license_title" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/about_license_value"
+                    style="@style/SettingsTextValueStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@+id/about_license_label"
+                    android:text="@string/relay_about_repo_url" />
+
+            </RelativeLayout>
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

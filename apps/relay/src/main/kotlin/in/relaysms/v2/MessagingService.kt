@@ -32,7 +32,11 @@ class MessagingService : FirebaseMessagingService() {
         when (AndroidRoleStore(applicationContext).mode()) {
             AppMode.SENDER -> handleSenderWake()
             AppMode.RECEIVER -> handleReceiverWake()
-            AppMode.BOTH, AppMode.UNCONFIGURED -> Unit
+            AppMode.BOTH -> {
+                runCatching { handleSenderWake() }
+                runCatching { handleReceiverWake() }
+            }
+            AppMode.UNCONFIGURED -> Unit
         }
     }
 
@@ -96,20 +100,22 @@ class MessagingService : FirebaseMessagingService() {
     private fun handleTokenUpdate(token: String) {
         Log.i("RelayFcm", "FCM onNewToken len=${token.length}")
         AndroidInstanceConfigStore.ensureFirebaseInitialized(applicationContext)
-        when (AndroidRoleStore(applicationContext).mode()) {
-            AppMode.SENDER -> {
+        val mode = AndroidRoleStore(applicationContext).mode()
+        if (mode.includesSender()) {
+            runCatching {
                 val rt = RelaySenderRuntime.getInstance(applicationContext)
                 if (!rt.registerPushToken(token)) {
                     RelaySenderFlushWorker.enqueueExpedited(applicationContext)
                 }
             }
-            AppMode.RECEIVER -> {
+        }
+        if (mode.includesReceiver()) {
+            runCatching {
                 val rt = ReceiverRuntime.getInstance(applicationContext)
                 if (!rt.registerPushToken(token)) {
                     RelaySyncWorker.scheduleOneShotRetry(applicationContext)
                 }
             }
-            AppMode.BOTH, AppMode.UNCONFIGURED -> Unit
         }
     }
 }

@@ -29,10 +29,13 @@ object RelayRuntimeBootstrap {
             runtime.setOnCodeClearedListener {
                 Notifications.cancelCodeNotification(appContext)
             }
+            val phase = runtime.reloadHealthCheck()
+            if (phase == RuntimePhase.READY) {
+                runtime.clearFeedIfNoOpenWindows()
+            }
             if (runtime.currentFeed().isEmpty()) {
                 Notifications.cancelCodeNotification(appContext)
             }
-            val phase = runtime.reloadHealthCheck()
             if (phase == RuntimePhase.READY || phase == RuntimePhase.BIOMETRIC_BLOCKED) {
                 WindowForegroundService.syncServiceForOpenWindows(appContext, runtime.consentSnapshot())
             }

@@ -1,9 +1,14 @@
 package `in`.relaysms.v2
 
+import `in`.relaysms.v2.config.AppMode
 import `in`.relaysms.v2.receiver.WindowForegroundService
 import `in`.relaysms.v2.receiver.WindowServicePolicy
 import `in`.relaysms.v2.receiver.WindowServiceSyncState
+import `in`.relaysms.v2.receiver.shouldClearReceiverFeedOnSync
+import `in`.relaysms.v2.sender.filterEnabledReceivers
+import `in`.relaysms.v2.sender.isSmsHookEligible
 import `in`.relaysms.v2.ui.formatRemainingDuration
+import org.fossify.messages.activities.shouldPromptSmsRoleOnLaunch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -125,5 +130,42 @@ class RelayAppLogicTest {
         )
         assertTrue(WindowServicePolicy.hasTimedOpenWindow(mixedSnap))
         assertEquals(WindowForegroundService.TIMED_POLL_INTERVAL_SECONDS, WindowServicePolicy.pollIntervalSeconds(WindowServicePolicy.hasTimedOpenWindow(mixedSnap)))
+    }
+
+    @Test
+    fun smsHookEligibilityAllowsSenderAndBothOnly() {
+        assertFalse(isSmsHookEligible(AppMode.UNCONFIGURED))
+        assertFalse(isSmsHookEligible(AppMode.RECEIVER))
+        assertTrue(isSmsHookEligible(AppMode.SENDER))
+        assertTrue(isSmsHookEligible(AppMode.BOTH))
+    }
+
+    @Test
+    fun perReceiverForwardingFilterExcludesDisabledReceiversOnly() {
+        val readyIds = listOf("receiver_1", "receiver_2", "receiver_3")
+        assertEquals(readyIds, filterEnabledReceivers(readyIds, emptySet()))
+        assertEquals(listOf("receiver_1", "receiver_3"), filterEnabledReceivers(readyIds, setOf("receiver_2")))
+        assertEquals(emptyList<String>(), filterEnabledReceivers(readyIds, readyIds.toSet()))
+    }
+
+    @Test
+    fun smsRolePromptSkippedInReceiverModeAndWhenRoleAlreadyHeld() {
+        assertFalse(shouldPromptSmsRoleOnLaunch(AppMode.RECEIVER, hasRole = false))
+        assertFalse(shouldPromptSmsRoleOnLaunch(AppMode.RECEIVER, hasRole = true))
+        assertTrue(shouldPromptSmsRoleOnLaunch(AppMode.UNCONFIGURED, hasRole = false))
+        assertTrue(shouldPromptSmsRoleOnLaunch(AppMode.SENDER, hasRole = false))
+        assertTrue(shouldPromptSmsRoleOnLaunch(AppMode.BOTH, hasRole = false))
+        assertFalse(shouldPromptSmsRoleOnLaunch(AppMode.UNCONFIGURED, hasRole = true))
+        assertFalse(shouldPromptSmsRoleOnLaunch(AppMode.SENDER, hasRole = true))
+        assertFalse(shouldPromptSmsRoleOnLaunch(AppMode.BOTH, hasRole = true))
+    }
+
+    @Test
+    fun receiverFeedAutoClearsWhenSyncFindsZeroOpenWindows() {
+        assertTrue(shouldClearReceiverFeedOnSync(openCount = 0, feedItemCount = 1))
+        assertTrue(shouldClearReceiverFeedOnSync(openCount = 0, feedItemCount = 4))
+        assertFalse(shouldClearReceiverFeedOnSync(openCount = 0, feedItemCount = 0))
+        assertFalse(shouldClearReceiverFeedOnSync(openCount = 1, feedItemCount = 2))
+        assertFalse(shouldClearReceiverFeedOnSync(openCount = 2, feedItemCount = 0))
     }
 }

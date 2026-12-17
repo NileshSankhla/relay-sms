@@ -8,7 +8,6 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.util.Log
 import `in`.relaysms.v2.config.AndroidRoleStore
-import `in`.relaysms.v2.config.AppMode
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
@@ -65,7 +64,7 @@ class WindowForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Notifications.ensureChannels(this)
-        if (AndroidRoleStore(applicationContext).mode() != AppMode.RECEIVER) {
+        if (!AndroidRoleStore(applicationContext).mode().includesReceiver()) {
             startForegroundCompat(1, hasTimedOpen = false, isAlwaysOnActive = false)
             stopSelfCleanly()
             return START_NOT_STICKY
@@ -73,7 +72,11 @@ class WindowForegroundService : Service() {
         if (intent?.action == Notifications.ACTION_CLOSE_ALL_WINDOWS) {
             startForegroundCompat(1, hasTimedOpen = false, isAlwaysOnActive = false)
             scheduler.execute {
+                runtime.setOnCodeClearedListener {
+                    Notifications.cancelCodeNotification(applicationContext)
+                }
                 runtime.closeAllWindowsLocally()
+                Notifications.cancelCodeNotification(applicationContext)
                 stopSelfCleanly()
             }
             return START_NOT_STICKY
@@ -115,7 +118,7 @@ class WindowForegroundService : Service() {
             pollTask = scheduler.schedule(
                 {
                     runCatching {
-                        if (AndroidRoleStore(applicationContext).mode() != AppMode.RECEIVER) {
+                        if (!AndroidRoleStore(applicationContext).mode().includesReceiver()) {
                             stopSelfCleanly()
                             return@runCatching
                         }
@@ -207,7 +210,7 @@ class WindowForegroundService : Service() {
             hasTimedOpen: Boolean = false,
             isAlwaysOnActive: Boolean = false
         ) {
-            if (AndroidRoleStore(context).mode() != AppMode.RECEIVER || openWindowsCount <= 0) {
+            if (!AndroidRoleStore(context).mode().includesReceiver() || openWindowsCount <= 0) {
                 syncState.set(WindowServiceSyncState())
                 runCatching { context.stopService(Intent(context, WindowForegroundService::class.java)) }
                 return

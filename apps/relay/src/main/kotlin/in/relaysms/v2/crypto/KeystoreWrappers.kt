@@ -20,6 +20,7 @@ import `in`.relaysms.v2.receiver.Notifications
 import `in`.relaysms.v2.receiver.ReceiverRuntime
 import `in`.relaysms.v2.receiver.RelaySyncWorker
 import `in`.relaysms.v2.receiver.WindowForegroundService
+import `in`.relaysms.v2.sender.RelayForwardingSettings
 import `in`.relaysms.v2.sender.RelaySenderFlushWorker
 import `in`.relaysms.v2.sender.RelaySenderRuntime
 import java.util.concurrent.TimeUnit
@@ -157,6 +158,7 @@ object RoleResetHelper {
 
         runCatching { ReceiverRuntime.getInstance(appContext).resetAllStateForRePair() }
         runCatching { RelaySenderRuntime.getInstance(appContext).resetForRePair() }
+        runCatching { RelayForwardingSettings(appContext).clearAll() }
 
         runCatching {
             if (FirebaseApp.getApps(appContext).isNotEmpty()) {

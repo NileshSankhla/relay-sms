@@ -4,7 +4,6 @@ import android.content.Context
 import android.provider.Settings
 import `in`.relaysms.v2.config.AndroidInstanceConfigStore
 import `in`.relaysms.v2.config.AndroidRoleStore
-import `in`.relaysms.v2.config.AppMode
 import `in`.relaysms.v2.crypto.AndroidCredentialStore
 import `in`.relaysms.v2.crypto.AndroidCrypto
 import `in`.relaysms.v2.crypto.AndroidKeystoreKeyWrapper
@@ -172,20 +171,25 @@ class RelaySenderRuntime(
         runCatching { pairingModel?.listPairedReceivers().orEmpty() }.getOrDefault(emptyList())
     }
 
-    fun reloadHealthCheck(): SenderPhase = synchronized(lifecycleLock) {
-        if (phase != SenderPhase.READY) return@synchronized phase
-        if (protocol?.isRepairRequired == true) {
-            phase = SenderPhase.KEY_MISSING
-            statusTracker.recordError(ReceiverErrorCode.KEY_MISSING)
-            notifyChanged()
-            return@synchronized phase
+    fun reloadHealthCheck(): SenderPhase {
+        var changed = false
+        val current = synchronized(lifecycleLock) {
+            if (phase != SenderPhase.READY) return@synchronized phase
+            if (protocol?.isRepairRequired == true) {
+                phase = SenderPhase.KEY_MISSING
+                statusTracker.recordError(ReceiverErrorCode.KEY_MISSING)
+                changed = true
+                return@synchronized phase
+            }
+            if (stateStore?.isFailed == true || protocol?.isFailed == true) {
+                phase = SenderPhase.ROLLBACK_OR_CORRUPT
+                statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
+                changed = true
+            }
+            phase
         }
-        if (stateStore?.isFailed == true || protocol?.isFailed == true) {
-            phase = SenderPhase.ROLLBACK_OR_CORRUPT
-            statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
-            notifyChanged()
-        }
-        phase
+        if (changed) notifyChanged()
+        return current
     }
 
     private fun initializeFromDisk() {
@@ -442,6 +446,9 @@ class RelaySenderRuntime(
     fun unpair(receiverId: String): Boolean {
         val pm = synchronized(lifecycleLock) { pairingModel } ?: return false
         val ok = pm.unpair(receiverId)
+        if (ok) {
+            settings.setReceiverForwardingEnabled(receiverId, true)
+        }
         reloadHealthCheck()
         notifyChanged()
         return ok
@@ -504,15 +511,21 @@ class RelaySenderRuntime(
             val ob = synchronized(lifecycleLock) { outbox } ?: return@run false
             val peers = pairedReceivers()
             if (peers.isEmpty() || !roleObserver.isSmsRoleHeld()) return@run false
+            if (peers.none { settings.isReceiverForwardingEnabled(it.id) }) return@run false
 
-            var readyIds = peers.filter { proto.ready(it.id) }.map { it.id }
+            fun readyEnabledIds(): List<String> = filterEnabledReceivers(
+                peers.filter { proto.ready(it.id) }.map { it.id },
+                settings.disabledReceivers()
+            ).filter { settings.isReceiverForwardingEnabled(it) }
+
+            var readyIds = readyEnabledIds()
             if (readyIds.isEmpty()) {
                 runCatching {
                     CompletableFuture.supplyAsync({ syncControlsAndWindowsOnly() }, syncExecutor)
                         .get(COLD_SYNC_TIMEOUT_MS, TimeUnit.MILLISECONDS)
                 }
                 if (reloadHealthCheck() != SenderPhase.READY) return@run false
-                readyIds = peers.filter { proto.ready(it.id) }.map { it.id }
+                readyIds = readyEnabledIds()
             }
             if (readyIds.isEmpty()) return@run false
 
@@ -847,7 +860,7 @@ class RelaySenderRuntime(
             }
 
         fun initializeApp(context: Context) {
-            if (AndroidRoleStore(context).mode() != AppMode.SENDER) return
+            if (!AndroidRoleStore(context).mode().includesSender()) return
             val rt = getInstance(context)
             rt.ensureFirebaseInitialized()
             RelaySenderFlushWorker.ensurePeriodicMaintenance(context.applicationContext)

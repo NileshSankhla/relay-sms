@@ -1,0 +1,626 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/relay_coordinator"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <org.fossify.commons.views.MyAppBarLayout
+        android:id="@+id/relay_appbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/relay_toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:background="@color/color_primary"
+            app:title="@string/relay_sms_menu_title"
+            app:titleTextAppearance="@style/AppTheme.ActionBar.TitleTextStyle" />
+
+    </org.fossify.commons.views.MyAppBarLayout>
+
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/relay_nested_scrollview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:scrollbars="none"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+        <LinearLayout
+            android:id="@+id/relay_holder"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="@dimen/big_margin">
+
+            <!-- Setup / Add Second Role Container -->
+            <LinearLayout
+                android:id="@+id/relay_setup_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:id="@+id/relay_setup_section_label"
+                    style="@style/SettingsSectionLabelStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/relay_setup_title" />
+
+                <LinearLayout
+                    android:id="@+id/relay_setup_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/activity_margin"
+                    android:layout_marginTop="@dimen/medium_margin"
+                    android:layout_marginEnd="@dimen/activity_margin"
+                    android:layout_marginBottom="@dimen/normal_margin"
+                    android:background="@drawable/relay_card_outline"
+                    android:orientation="vertical"
+                    android:padding="@dimen/activity_margin">
+
+                    <org.fossify.commons.views.MyTextView
+                        android:id="@+id/relay_setup_subtitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:alpha="0.8"
+                        android:text="@string/relay_setup_subtitle"
+                        android:textSize="@dimen/normal_text_size" />
+
+                    <com.google.android.material.progressindicator.LinearProgressIndicator
+                        android:id="@+id/relay_setup_progress"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/normal_margin"
+                        android:indeterminate="true"
+                        android:visibility="gone" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/relay_scan_setup_qr_btn"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/normal_margin"
+                        android:text="@string/relay_setup_scan_qr"
+                        app:cornerRadius="@dimen/material_button_corner_radius"
+                        app:icon="@drawable/ic_camera_vector" />
+
+                    <org.fossify.commons.views.MyTextInputLayout
+                        android:id="@+id/relay_setup_input_layout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/normal_margin"
+                        android:hint="@string/relay_setup_paste_hint">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/relay_setup_input"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="textMultiLine|textNoSuggestions"
+                            android:maxLines="4"
+                            android:textCursorDrawable="@null"
+                            android:textSize="@dimen/normal_text_size" />
+
+                    </org.fossify.commons.views.MyTextInputLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/medium_margin"
+                        android:gravity="end"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/relay_setup_cancel_btn"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="@dimen/medium_margin"
+                            android:text="@string/relay_setup_cancel"
+                            android:visibility="gone" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/relay_apply_setup_link_btn"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/relay_setup_apply_link"
+                            app:cornerRadius="@dimen/material_button_corner_radius" />
+
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/relay_setup_preview_holder"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/normal_margin"
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <org.fossify.commons.views.MyTextView
+                            android:id="@+id/relay_setup_role_summary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textSize="@dimen/bigger_text_size"
+                            android:textStyle="bold"
+                            tools:text="Role: Both (Sender + Receiver) • example.supabase.co" />
+
+                        <org.fossify.commons.views.MyTextInputLayout
+                            android:id="@+id/relay_device_name_layout"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/normal_margin"
+                            android:hint="@string/relay_setup_device_name_hint">
+
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/relay_device_name_input"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:inputType="textCapWords"
+                                android:maxLength="32"
+                                android:singleLine="true"
+                                android:textCursorDrawable="@null"
+                                android:textSize="@dimen/bigger_text_size" />
+
+                        </org.fossify.commons.views.MyTextInputLayout>
+
+                        <RelativeLayout
+                            android:id="@+id/relay_setup_rcs_holder"
+                            style="@style/SettingsHolderSwitchStyle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/medium_margin"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="0dp"
+                            android:visibility="gone"
+                            tools:visibility="visible">
+
+                            <org.fossify.commons.views.MyMaterialSwitch
+                                android:id="@+id/relay_setup_rcs_switch"
+                                style="@style/SettingsSwitchStyle"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/relay_setup_rcs_confirm" />
+
+                        </RelativeLayout>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/relay_setup_default_sms_btn"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/medium_margin"
+                            android:text="@string/relay_setup_set_default_sms"
+                            android:visibility="gone"
+                            app:cornerRadius="@dimen/material_button_corner_radius" />
+
+                        <org.fossify.commons.views.MyTextView
+                            android:id="@+id/relay_setup_biometric_status"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/medium_margin"
+                            android:textSize="@dimen/normal_text_size"
+                            android:visibility="gone"
+                            tools:text="Strong biometric lock ready"
+                            tools:visibility="visible" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/relay_setup_security_settings_btn"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/medium_margin"
+                            android:text="@string/relay_setup_open_security_settings"
+                            android:visibility="gone"
+                            app:cornerRadius="@dimen/material_button_corner_radius" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/relay_finish_setup_btn"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/activity_margin"
+                            android:text="@string/relay_setup_finish"
+                            app:cornerRadius="@dimen/material_button_corner_radius" />
+
+                    </LinearLayout>
+
+                    <org.fossify.commons.views.MyTextView
+                        android:id="@+id/relay_setup_error"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/normal_margin"
+                        android:textColor="@color/md_red_500"
+                        android:textSize="@dimen/normal_text_size"
+                        android:visibility="gone" />
+
+                </LinearLayout>
+            </LinearLayout>
+
+            <include
+                android:id="@+id/relay_setup_divider"
+                layout="@layout/divider"
+                android:visibility="gone" />
+
+            <!-- Sender Section -->
+            <LinearLayout
+                android:id="@+id/relay_sender_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:id="@+id/relay_sender_section_label"
+                    style="@style/SettingsSectionLabelStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/relay_sender_section_title" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/relay_sender_error_banner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/activity_margin"
+                    android:layout_marginTop="@dimen/medium_margin"
+                    android:layout_marginEnd="@dimen/activity_margin"
+                    android:background="@drawable/relay_card_outline"
+                    android:padding="@dimen/normal_margin"
+                    android:textColor="@color/md_red_500"
+                    android:textSize="@dimen/normal_text_size"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/relay_sender_readiness_holder"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/activity_margin"
+                    android:layout_marginTop="@dimen/medium_margin"
+                    android:layout_marginEnd="@dimen/activity_margin"
+                    android:layout_marginBottom="@dimen/small_margin"
+                    android:background="@drawable/relay_card_outline"
+                    android:orientation="vertical"
+                    android:padding="@dimen/activity_margin"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/relay_sender_sms_role_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <org.fossify.commons.views.MyTextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/relay_sender_needs_default_sms"
+                            android:textSize="@dimen/normal_text_size" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/relay_sender_set_default_sms_btn"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/medium_margin"
+                            android:text="@string/relay_setup_set_default_sms"
+                            app:cornerRadius="@dimen/material_button_corner_radius" />
+
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/relay_sender_pair_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/medium_margin"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <org.fossify.commons.views.MyTextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/relay_sender_needs_pair"
+                            android:textSize="@dimen/normal_text_size" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/relay_sender_pair_device_btn"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/medium_margin"
+                            android:text="@string/relay_pair_device_btn"
+                            app:cornerRadius="@dimen/material_button_corner_radius" />
+
+                    </LinearLayout>
+                </LinearLayout>
+
+                <RelativeLayout
+                    android:id="@+id/relay_sender_master_holder"
+                    style="@style/SettingsHolderSwitchStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <org.fossify.commons.views.MyMaterialSwitch
+                        android:id="@+id/relay_sender_master_switch"
+                        style="@style/SettingsSwitchStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/relay_sender_master_title" />
+
+                    <org.fossify.commons.views.MyTextView
+                        android:id="@+id/relay_sender_master_subtitle"
+                        style="@style/SettingsTextValueStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/relay_sender_master_switch"
+                        tools:text="Sending to: Primary Receiver" />
+
+                </RelativeLayout>
+
+                <LinearLayout
+                    android:id="@+id/relay_sender_receivers_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone" />
+
+            </LinearLayout>
+
+            <include
+                android:id="@+id/relay_roles_divider"
+                layout="@layout/divider"
+                android:visibility="gone" />
+
+            <!-- Receiver Section -->
+            <LinearLayout
+                android:id="@+id/relay_receiver_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:id="@+id/relay_receiver_section_label"
+                    style="@style/SettingsSectionLabelStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/relay_receiver_section_title" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/relay_receiver_error_banner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/activity_margin"
+                    android:layout_marginTop="@dimen/medium_margin"
+                    android:layout_marginEnd="@dimen/activity_margin"
+                    android:background="@drawable/relay_card_outline"
+                    android:padding="@dimen/normal_margin"
+                    android:textColor="@color/md_red_500"
+                    android:textSize="@dimen/normal_text_size"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/relay_receiver_empty_pair_holder"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/activity_margin"
+                    android:layout_marginTop="@dimen/medium_margin"
+                    android:layout_marginEnd="@dimen/activity_margin"
+                    android:background="@drawable/relay_card_outline"
+                    android:orientation="vertical"
+                    android:padding="@dimen/activity_margin"
+                    android:visibility="gone">
+
+                    <org.fossify.commons.views.MyTextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/relay_receiver_needs_pair"
+                        android:textSize="@dimen/normal_text_size" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/relay_receiver_pair_device_btn"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/medium_margin"
+                        android:text="@string/relay_pair_device_btn"
+                        app:cornerRadius="@dimen/material_button_corner_radius" />
+
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/relay_receiver_controls_holder"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/relay_receiver_senders_holder"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingStart="@dimen/activity_margin"
+                        android:paddingTop="@dimen/medium_margin"
+                        android:paddingEnd="@dimen/activity_margin">
+
+                        <org.fossify.commons.views.MyTextView
+                            android:id="@+id/relay_receiver_single_sender_label"
+                            style="@style/SettingsTextValueStyle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:visibility="gone"
+                            tools:text="From: Primary Phone" />
+
+                        <org.fossify.commons.views.MyTextView
+                            android:id="@+id/relay_receiver_from_phones_label"
+                            style="@style/SettingsTextLabelStyle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/relay_receiver_from_phones" />
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/relay_receiver_sender_chips"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/small_margin"
+                            app:singleSelection="false" />
+
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/relay_receiver_duration_holder"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingStart="@dimen/activity_margin"
+                        android:paddingTop="@dimen/normal_margin"
+                        android:paddingEnd="@dimen/activity_margin">
+
+                        <org.fossify.commons.views.MyTextView
+                            android:id="@+id/relay_receiver_duration_label"
+                            style="@style/SettingsTextLabelStyle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/relay_receiver_duration_label" />
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/relay_receiver_duration_chips"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/small_margin"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_duration_5m"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="true"
+                                android:text="@string/relay_duration_5m" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_duration_15m"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/relay_duration_15m" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_duration_1h"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/relay_duration_1h" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_duration_24h"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/relay_duration_24h" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_duration_always_on"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/relay_duration_always_on" />
+
+                        </com.google.android.material.chip.ChipGroup>
+                    </LinearLayout>
+
+                    <RelativeLayout
+                        android:id="@+id/relay_receiver_master_holder"
+                        style="@style/SettingsHolderSwitchStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/small_margin">
+
+                        <org.fossify.commons.views.MyMaterialSwitch
+                            android:id="@+id/relay_receiver_master_switch"
+                            style="@style/SettingsSwitchStyle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/relay_receiving_switch_title" />
+
+                        <org.fossify.commons.views.MyTextView
+                            android:id="@+id/relay_receiver_master_subtitle"
+                            style="@style/SettingsTextValueStyle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_below="@+id/relay_receiver_master_switch"
+                            tools:text="Off • Select duration and turn on to receive relayed SMS" />
+
+                    </RelativeLayout>
+                </LinearLayout>
+
+                <!-- Live Received Messages (strictly below controls, visible only while window open) -->
+                <LinearLayout
+                    android:id="@+id/relay_feed_section"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <include
+                        android:id="@+id/relay_feed_divider"
+                        layout="@layout/divider" />
+
+                    <RelativeLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingEnd="@dimen/activity_margin">
+
+                        <TextView
+                            android:id="@+id/relay_feed_section_label"
+                            style="@style/SettingsSectionLabelStyle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_alignParentStart="true"
+                            android:layout_centerVertical="true"
+                            android:text="@string/relay_received_messages_title" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/relay_feed_clear_btn"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_alignParentEnd="true"
+                            android:layout_centerVertical="true"
+                            android:text="@string/relay_feed_clear"
+                            android:visibility="gone" />
+
+                    </RelativeLayout>
+
+                    <org.fossify.commons.views.MyTextView
+                        android:id="@+id/relay_feed_empty_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:alpha="0.7"
+                        android:paddingStart="@dimen/activity_margin"
+                        android:paddingEnd="@dimen/activity_margin"
+                        android:paddingBottom="@dimen/normal_margin"
+                        android:text="@string/relay_feed_empty_listening"
+                        android:textSize="@dimen/normal_text_size"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:id="@+id/relay_feed_list_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingStart="@dimen/activity_margin"
+                        android:paddingEnd="@dimen/activity_margin" />
+
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

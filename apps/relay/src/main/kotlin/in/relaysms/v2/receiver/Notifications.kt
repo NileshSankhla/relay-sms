@@ -11,7 +11,6 @@ import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import `in`.relaysms.v2.config.AndroidRoleStore
-import `in`.relaysms.v2.config.AppMode
 import `in`.relaysms.v2.ui.RelaySectionActivity
 import org.fossify.messages.R
 
@@ -111,7 +110,7 @@ object Notifications {
 
     /** Generic alert carrying ZERO message content, sender label, or address; hidden from lock screen. */
     fun postGenericCodeNotification(context: Context, timeoutAfterMs: Long? = null) {
-        if (AndroidRoleStore(context).mode() != AppMode.RECEIVER) return
+        if (!AndroidRoleStore(context).mode().includesReceiver()) return
         if (timeoutAfterMs != null && timeoutAfterMs <= 0L) {
             cancelCodeNotification(context)
             return
@@ -158,7 +157,7 @@ object Notifications {
         senderDisplay: String,
         body: String
     ) {
-        if (AndroidRoleStore(context).mode() != AppMode.SENDER) return
+        if (!AndroidRoleStore(context).mode().includesSender()) return
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {

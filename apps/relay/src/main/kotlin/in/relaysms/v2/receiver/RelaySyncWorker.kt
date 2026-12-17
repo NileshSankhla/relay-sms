@@ -13,7 +13,6 @@ import androidx.work.WorkerParameters
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FirebaseMessaging
 import `in`.relaysms.v2.config.AndroidRoleStore
-import `in`.relaysms.v2.config.AppMode
 import java.util.concurrent.TimeUnit
 import relay.ReceiverErrorCode
 
@@ -27,7 +26,7 @@ class RelaySyncWorker(
 ) : Worker(appContext, params) {
 
     override fun doWork(): Result {
-        if (AndroidRoleStore(applicationContext).mode() != AppMode.RECEIVER) {
+        if (!AndroidRoleStore(applicationContext).mode().includesReceiver()) {
             return Result.success()
         }
         val runtime = ReceiverRuntime.getInstance(applicationContext)
@@ -77,7 +76,7 @@ class RelaySyncWorker(
         private const val WORK_PERIODIC = "relaysms_receiver_idle_maintenance"
 
         fun scheduleOneShotRetry(context: Context) {
-            if (AndroidRoleStore(context).mode() != AppMode.RECEIVER) return
+            if (!AndroidRoleStore(context).mode().includesReceiver()) return
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
@@ -92,7 +91,7 @@ class RelaySyncWorker(
         }
 
         fun ensurePeriodicMaintenance(context: Context) {
-            if (AndroidRoleStore(context).mode() != AppMode.RECEIVER) return
+            if (!AndroidRoleStore(context).mode().includesReceiver()) return
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()

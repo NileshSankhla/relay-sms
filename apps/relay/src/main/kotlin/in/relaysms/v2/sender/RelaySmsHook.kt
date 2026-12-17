@@ -6,9 +6,11 @@ import `in`.relaysms.v2.config.AppMode
 
 /**
  * Single narrow forwarding hook invoked from SmsReceiver strictly AFTER local Telephony
- * insertion and user notification, and ONLY when AndroidRoleStore.mode() == AppMode.SENDER.
+ * insertion and user notification, and ONLY when AndroidRoleStore.mode().includesSender().
  * Failure inside this hook never delays, modifies, or drops the local SMS.
  */
+internal fun isSmsHookEligible(mode: AppMode): Boolean = mode.includesSender()
+
 object RelaySmsHook {
     fun onSmsPersisted(
         context: Context,
@@ -17,7 +19,7 @@ object RelaySmsHook {
         subscriptionId: Int,
         timestampMs: Long
     ) {
-        if (AndroidRoleStore(context).mode() != AppMode.SENDER) return
+        if (!isSmsHookEligible(AndroidRoleStore(context).mode())) return
         try {
             val runtime = RelaySenderRuntime.getInstance(context.applicationContext)
             runtime.onIncomingSmsPersisted(

@@ -72,6 +72,9 @@ import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
 
+internal fun shouldPromptSmsRoleOnLaunch(mode: AppMode, hasRole: Boolean): Boolean =
+    !hasRole && mode != AppMode.RECEIVER
+
 class MainActivity : SimpleActivity() {
     override var isSearchBarEnabled = true
     
@@ -92,6 +95,7 @@ class MainActivity : SimpleActivity() {
         setContentView(binding.root)
         setupOptionsMenu()
         refreshMenuItems()
+        updateSmsRoleUi()
 
         setupEdgeToEdge(padBottomImeAndSystem = listOf(binding.conversationsList))
 
@@ -127,8 +131,12 @@ class MainActivity : SimpleActivity() {
         binding.conversationsFastscroller.updateColors(properPrimaryColor)
         binding.conversationsProgressBar.setIndicatorColor(properPrimaryColor)
         binding.conversationsProgressBar.trackColor = properPrimaryColor.adjustAlpha(LOWER_ALPHA)
-        checkShortcut()
-        if (!messagesInitialized && isDefaultSmsAppHeld()) {
+        val hasSmsRole = isDefaultSmsAppHeld()
+        updateSmsRoleUi(hasSmsRole)
+        if (hasSmsRole) {
+            checkShortcut()
+        }
+        if (!messagesInitialized && hasSmsRole) {
             loadMessages()
         }
     }
@@ -197,9 +205,15 @@ class MainActivity : SimpleActivity() {
         super.onActivityResult(requestCode, resultCode, resultData)
         if (requestCode == MAKE_DEFAULT_APP_REQUEST) {
             if (resultCode == RESULT_OK) {
+                updateSmsRoleUi(true)
+                checkShortcut()
                 askPermissions()
             }
         }
+    }
+
+    private fun updateSmsRoleUi(hasSmsRole: Boolean = isDefaultSmsAppHeld()) {
+        binding.conversationsFab.beVisibleIf(hasSmsRole)
     }
 
     private fun storeStateVariables() {
@@ -227,20 +241,22 @@ class MainActivity : SimpleActivity() {
         if (isQPlus()) {
             val roleManager = getSystemService(RoleManager::class.java)
             if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_SMS)) {
-                if (roleManager.isRoleHeld(RoleManager.ROLE_SMS)) {
+                val hasRole = roleManager.isRoleHeld(RoleManager.ROLE_SMS)
+                if (hasRole) {
                     askPermissions()
-                } else if (mode != AppMode.RECEIVER && !hasPromptedDefaultSms) {
+                } else if (shouldPromptSmsRoleOnLaunch(mode, hasRole) && !hasPromptedDefaultSms) {
                     hasPromptedDefaultSms = true
                     val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_SMS)
                     startActivityForResult(intent, MAKE_DEFAULT_APP_REQUEST)
                 }
-            } else if (mode != AppMode.RECEIVER && mode != AppMode.UNCONFIGURED) {
+            } else if (mode.includesSender()) {
                 toast(org.fossify.commons.R.string.unknown_error_occurred)
             }
         } else {
-            if (Telephony.Sms.getDefaultSmsPackage(this) == packageName) {
+            val hasRole = Telephony.Sms.getDefaultSmsPackage(this) == packageName
+            if (hasRole) {
                 askPermissions()
-            } else if (mode != AppMode.RECEIVER && !hasPromptedDefaultSms) {
+            } else if (shouldPromptSmsRoleOnLaunch(mode, hasRole) && !hasPromptedDefaultSms) {
                 hasPromptedDefaultSms = true
                 val intent = Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT)
                 intent.putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, packageName)

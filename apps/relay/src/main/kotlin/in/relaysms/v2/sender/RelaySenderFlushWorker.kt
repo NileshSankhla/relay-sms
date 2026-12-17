@@ -14,7 +14,6 @@ import androidx.work.WorkerParameters
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FirebaseMessaging
 import `in`.relaysms.v2.config.AndroidRoleStore
-import `in`.relaysms.v2.config.AppMode
 import java.util.concurrent.TimeUnit
 
 class RelaySenderFlushWorker(
@@ -23,7 +22,7 @@ class RelaySenderFlushWorker(
 ) : Worker(appContext, params) {
 
     override fun doWork(): Result {
-        if (AndroidRoleStore(applicationContext).mode() != AppMode.SENDER) {
+        if (!AndroidRoleStore(applicationContext).mode().includesSender()) {
             return Result.success()
         }
         val runtime = RelaySenderRuntime.getInstance(applicationContext)
@@ -56,7 +55,7 @@ class RelaySenderFlushWorker(
         private const val WORK_PERIODIC = "relaysms_sender_maintenance"
 
         fun enqueueExpedited(context: Context) {
-            if (AndroidRoleStore(context).mode() != AppMode.SENDER) return
+            if (!AndroidRoleStore(context).mode().includesSender()) return
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
@@ -72,7 +71,7 @@ class RelaySenderFlushWorker(
         }
 
         fun ensurePeriodicMaintenance(context: Context) {
-            if (AndroidRoleStore(context).mode() != AppMode.SENDER) return
+            if (!AndroidRoleStore(context).mode().includesSender()) return
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()

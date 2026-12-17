@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/relay_pair_devices"
+        android:title="@string/relay_menu_pair_devices"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/relay_add_second_role"
+        android:title="@string/relay_menu_add_second_role"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/relay_reset_setup"
+        android:title="@string/relay_menu_reset_setup"
+        app:showAsAction="never" />
+</menu>

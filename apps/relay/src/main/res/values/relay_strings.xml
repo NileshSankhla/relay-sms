@@ -20,4 +20,159 @@
     <string name="notif_window_close_action">Close all now</string>
     <string name="notif_code_title">Relayed SMS ready</string>
     <string name="notif_code_body">Open Relay SMS to view and copy safely</string>
+
+    <!-- Relay About Screen -->
+    <string name="relay_about_version_format">Version %1$s</string>
+    <string name="relay_about_description">Private end-to-end encrypted SMS relay integrated cleanly into your SMS app.</string>
+    <string name="relay_about_app_info_section">Relay SMS</string>
+    <string name="relay_about_check_updates">Check for updates</string>
+    <string name="relay_about_check_updates_summary">Installed version and release update status</string>
+    <string name="relay_about_check_updates_message">Installed version: %1$s\n\nAutomatic OTA update checks will be added in a future release.</string>
+    <string name="relay_about_license_title">Open Source License (GPL-3.0)</string>
+    <string name="relay_about_repo_url">https://github.com/NileshSankhla/relay-sms</string>
+    <string name="relay_about_no_browser">No browser app available to open link</string>
+
+    <!-- QR Scanner -->
+    <string name="relay_scan_qr_title">Scan QR Code</string>
+    <string name="relay_scan_qr_hint">Point your camera at the Relay SMS QR code</string>
+    <string name="relay_scan_qr_permission_needed">Camera permission is required to scan QR codes.</string>
+    <string name="relay_scan_qr_grant_permission">Grant Camera Permission</string>
+    <string name="relay_scan_qr_camera_error">Unable to start camera preview</string>
+
+    <!-- Relay Section Menu & Setup -->
+    <string name="relay_menu_pair_devices">Pair / Manage devices</string>
+    <string name="relay_menu_add_second_role">Add second role</string>
+    <string name="relay_menu_reset_setup">Reset Relay setup</string>
+    <string name="relay_reset_confirm_title">Reset Relay setup?</string>
+    <string name="relay_reset_confirm_message">This erases local Relay encryption keys, paired devices, and relay state on this phone.</string>
+    <string name="relay_reset_done">Relay setup cleared</string>
+
+    <string name="relay_setup_title">Set up Relay SMS</string>
+    <string name="relay_setup_add_role_title">Add second role</string>
+    <string name="relay_setup_subtitle">Scan a Setup QR or paste a setup link from your Relay admin dashboard.</string>
+    <string name="relay_setup_add_role_subtitle">Scan or paste an invite for the missing role without affecting your existing setup.</string>
+    <string name="relay_setup_scan_qr">Scan Setup QR</string>
+    <string name="relay_setup_paste_hint">Paste Setup Link / JSON</string>
+    <string name="relay_setup_apply_link">Apply Link</string>
+    <string name="relay_setup_cancel">Cancel</string>
+    <string name="relay_setup_role_sender">Sender</string>
+    <string name="relay_setup_role_receiver">Receiver</string>
+    <string name="relay_setup_role_both">Both (Sender + Receiver)</string>
+    <string name="relay_setup_summary_format">Role: %1$s • %2$s</string>
+    <string name="relay_setup_adding_summary_format">Adding %1$s • %2$s</string>
+    <string name="relay_setup_device_name_hint">Device Name</string>
+    <string name="relay_setup_rcs_confirm">I have turned off RCS / Chat features in Google Messages</string>
+    <string name="relay_setup_set_default_sms">Set Default SMS</string>
+    <string name="relay_setup_biometric_ready">Strong biometric lock ready</string>
+    <string name="relay_setup_biometric_needed">Strong biometric lock (fingerprint or Class 3 face) is required in Android Settings.</string>
+    <string name="relay_setup_open_security_settings">Open Security Settings</string>
+    <string name="relay_setup_finish">Finish Setup</string>
+    <string name="relay_setup_invalid_link">Invalid setup link or JSON</string>
+    <string name="relay_setup_already_both">Already enrolled for both Sender and Receiver roles</string>
+    <string name="relay_setup_already_role_format">Already enrolled as %1$s</string>
+    <string name="relay_setup_wrong_instance">Setup link belongs to a different relay instance. Reset Relay setup first to switch instances.</string>
+    <string name="relay_setup_invalid_name">Enter a valid device name (1–32 characters)</string>
+    <string name="relay_setup_rcs_required">Confirm RCS / Chat features are turned off first</string>
+    <string name="relay_setup_both_partial_failure">Receiver enrolled and active. Sender setup failed (%1$s) — tap Finish Setup to retry Sender only.</string>
+    <string name="relay_setup_enrolled_sender">Sender setup complete</string>
+    <string name="relay_setup_enrolled_receiver">Receiver setup complete</string>
+    <string name="relay_setup_enrolled_both">Sender and Receiver setup complete</string>
+    <string name="relay_setup_upgraded_both">Second role added — Sender and Receiver active</string>
+
+    <!-- Sender UI -->
+    <string name="relay_sender_section_title">SMS Relay Sending</string>
+    <string name="relay_sender_master_title">SMS Relay Sending</string>
+    <string name="relay_sender_needs_default_sms">Set Relay SMS as your default SMS app so incoming SMS can be forwarded.</string>
+    <string name="relay_sender_needs_pair">Pair a receiver phone to start forwarding incoming SMS.</string>
+    <string name="relay_pair_device_btn">Pair Device</string>
+    <string name="relay_sending_to_single">Sending to: %1$s</string>
+    <string name="relay_sending_to_count">Forwarding enabled for %1$d of %2$d paired receivers</string>
+    <string name="relay_sending_off_subtitle">Off • Incoming SMS stay only on this phone</string>
+    <string name="relay_send_to_peer_format">Send to %1$s</string>
+    <string name="relay_sender_disclosure_title">Enable SMS Relay Sending?</string>
+    <string name="relay_sender_disclosure_message">While a paired receiver opens a consent window, new incoming SMS received after enabling will be end-to-end encrypted and relayed to your enabled receivers.\n\nMake sure RCS / Chat features are turned off in your previous SMS app so OTPs arrive via SMS.</string>
+    <string name="relay_sender_disclosure_enable">Enable</string>
+    <string name="relay_sender_error_repair">Sender signing keys are missing or corrupted. Use Reset Relay setup in the menu to re-enroll.</string>
+
+    <!-- Receiver UI -->
+    <string name="relay_receiver_section_title">SMS Relay Receiving</string>
+    <string name="relay_receiver_needs_pair">Pair a sender phone to receive relayed SMS.</string>
+    <string name="relay_receiver_from_phones">From phones</string>
+    <string name="relay_receiver_from_single">From: %1$s</string>
+    <string name="relay_receiver_duration_label">Window duration</string>
+    <string name="relay_duration_5m">5 min</string>
+    <string name="relay_duration_15m">15 min</string>
+    <string name="relay_duration_1h">1 hr</string>
+    <string name="relay_duration_24h">24 hr</string>
+    <string name="relay_duration_always_on">Always On</string>
+    <string name="relay_receiving_switch_title">Relay Receiving</string>
+    <string name="relay_receiving_off_subtitle">Off • Select duration and turn on to receive relayed SMS</string>
+    <string name="relay_receiving_always_on_subtitle">Active • Always On</string>
+    <string name="relay_receiving_timed_subtitle">Active • %1$s remaining</string>
+    <string name="relay_receiving_mixed_subtitle">Active (%1$d open) • %2$s remaining</string>
+    <string name="relay_receiving_prompt_title">Approve Relay Receiving</string>
+    <string name="relay_receiving_prompt_single">Approve relay for %1$s</string>
+    <string name="relay_receiving_prompt_multi">Approve relay for %1$s (%2$d of %3$d)</string>
+    <string name="relay_receiving_signed_close_title">Notify Sender Immediately?</string>
+    <string name="relay_receiving_signed_close_subtitle">Window is already closed locally. Confirm with biometric to send signed close to %1$s.</string>
+    <string name="relay_receiving_select_sender">Select at least one sender phone</string>
+    <string name="relay_receiving_partial_cancelled">Remaining approvals cancelled — already opened senders remain active</string>
+    <string name="relay_receiver_error_invalidated">Biometric enrollment changed and invalidated Receiver keys. Use Reset Relay setup in the menu to re-enroll.</string>
+    <string name="relay_receiver_error_corrupt">Receiver keys or state are missing or corrupted. Use Reset Relay setup in the menu to re-enroll.</string>
+    <string name="relay_received_messages_title">Received Messages</string>
+    <string name="relay_feed_clear">Clear</string>
+    <string name="relay_feed_empty_listening">Active — waiting for relayed SMS…</string>
+    <string name="relay_feed_meta_format">%1$s · %2$s · %3$s</string>
+    <string name="relay_copy_code_format">Copy %1$s</string>
+    <string name="relay_copy_message">Copy</string>
+    <string name="relay_copied_sensitive">Copied to clipboard</string>
+
+    <!-- Pairing UI -->
+    <string name="relay_pair_title">Pair &amp; Manage Devices</string>
+    <string name="relay_pair_mode_receive">Pair to Receive from Sender</string>
+    <string name="relay_pair_mode_send">Pair to Send to Receiver</string>
+    <string name="relay_pair_sender_idle_hint">Show a pairing QR on this Sender phone, then scan the Receiver reply QR.</string>
+    <string name="relay_pair_start_sender">Show Sender Pairing QR</string>
+    <string name="relay_pair_scan_reply_qr">Scan Receiver Reply QR</string>
+    <string name="relay_pair_receiver_idle_hint">Scan the Sender phone QR code to start pairing.</string>
+    <string name="relay_pair_scan_sender_qr">Scan Sender QR</string>
+    <string name="relay_pair_show_reply_hint">Have the Sender phone scan this reply QR, verify that both safety codes match, then confirm.</string>
+    <string name="relay_pair_verify_title">Verify Safety Codes Match</string>
+    <string name="relay_pair_your_code">Your safety code</string>
+    <string name="relay_pair_peer_code_format">%1$s safety code</string>
+    <string name="relay_pair_confirm_match">Confirm Codes Match</string>
+    <string name="relay_pair_awaiting_approval_title">Waiting for Admin Route Approval</string>
+    <string name="relay_pair_awaiting_approval_body">Pairing confirmed with %1$s. Approve the route in your Relay admin dashboard to begin relaying.</string>
+    <string name="relay_pair_done">Done</string>
+    <string name="relay_pair_retry">Try Again</string>
+    <string name="relay_paired_devices_title">Paired Devices</string>
+    <string name="relay_paired_receiving_from">Receiving from (Senders)</string>
+    <string name="relay_paired_sending_to">Sending to (Receivers)</string>
+    <string name="relay_paired_none">No paired devices yet.</string>
+    <string name="relay_unpair_action">Unpair</string>
+    <string name="relay_unpair_confirm_title">Unpair %1$s?</string>
+    <string name="relay_unpair_confirm_message">Remove %1$s from paired devices? Relayed SMS with this device will stop.</string>
+    <string name="relay_unpaired_toast">Unpaired %1$s</string>
+
+    <!-- Relay Error Messages -->
+    <string name="relay_err_biometric_unavailable">Strong biometric lock (fingerprint/Class 3 face) is required.</string>
+    <string name="relay_err_biometric_cancelled">Biometric verification cancelled.</string>
+    <string name="relay_err_key_invalidated">Biometric enrollment changed and invalidated keys. Reset Relay setup to re-enroll.</string>
+    <string name="relay_err_key_missing">Encryption key is missing. Reset Relay setup to re-enroll.</string>
+    <string name="relay_err_rollback">State verification failed. Reset Relay setup to recover cleanly.</string>
+    <string name="relay_err_auth_required">Authentication required to unlock signing key.</string>
+    <string name="relay_err_clock">Enable Automatic date &amp; time in Android Settings.</string>
+    <string name="relay_err_invite">Invalid or malformed invite token.</string>
+    <string name="relay_err_http_auth">Relay authorization failed (invite expired, used, or revoked).</string>
+    <string name="relay_err_rate_limit">Relay rate limit reached — please wait and retry.</string>
+    <string name="relay_err_server">Relay server error — please retry shortly.</string>
+    <string name="relay_err_network">Network error reaching relay server — check connection and retry.</string>
+    <string name="relay_err_qr_invalid">Invalid pairing QR code.</string>
+    <string name="relay_err_qr_origin">QR code belongs to a different relay server.</string>
+    <string name="relay_err_qr_role">QR code is for the wrong device role.</string>
+    <string name="relay_err_qr_self">Cannot pair a device slot with itself.</string>
+    <string name="relay_err_peer_retired">This peer was previously unpaired or retired.</string>
+    <string name="relay_err_qr_stale">Pairing QR code expired or mismatched — restart pairing.</string>
+    <string name="relay_err_session_cap">Active window limit reached.</string>
+    <string name="relay_err_unknown">Unexpected error (%1$s).</string>
 </resources>

@@ -11,8 +11,14 @@ data class ForwardingSettingsSnapshot(
     val rcsDisabledConfirmed: Boolean,
     val lastForwardedAtMs: Long,
     val hookAttemptCount: Long,
-    val hookFailureCount: Long
+    val hookFailureCount: Long,
+    val disabledReceivers: Set<String> = emptySet()
 )
+
+internal fun filterEnabledReceivers(
+    readyIds: List<String>,
+    disabledReceivers: Set<String>
+): List<String> = readyIds.filter { it !in disabledReceivers }
 
 /**
  * Local-only owner preferences for SMS forwarding.
@@ -30,7 +36,8 @@ class RelayForwardingSettings(context: Context) {
         rcsDisabledConfirmed = prefs.getBoolean(KEY_RCS_DISABLED_CONFIRMED, false),
         lastForwardedAtMs = prefs.getLong(KEY_LAST_FORWARDED_MS, 0L),
         hookAttemptCount = prefs.getLong(KEY_HOOK_ATTEMPTS, 0L),
-        hookFailureCount = prefs.getLong(KEY_HOOK_FAILURES, 0L)
+        hookFailureCount = prefs.getLong(KEY_HOOK_FAILURES, 0L),
+        disabledReceivers = disabledReceivers()
     )
 
     fun isForwardingEnabled(): Boolean = prefs.getBoolean(KEY_FORWARDING_ENABLED, false)
@@ -52,6 +59,27 @@ class RelayForwardingSettings(context: Context) {
 
     fun setRcsDisabledConfirmed(confirmed: Boolean) {
         prefs.edit().putBoolean(KEY_RCS_DISABLED_CONFIRMED, confirmed).apply()
+    }
+
+    fun disabledReceivers(): Set<String> = synchronized(counterLock) {
+        HashSet(prefs.getStringSet(KEY_DISABLED_RECEIVERS, emptySet()) ?: emptySet())
+    }
+
+    fun isReceiverForwardingEnabled(receiverId: String): Boolean = synchronized(counterLock) {
+        val disabled = prefs.getStringSet(KEY_DISABLED_RECEIVERS, emptySet()) ?: emptySet()
+        receiverId !in disabled
+    }
+
+    fun setReceiverForwardingEnabled(receiverId: String, enabled: Boolean) {
+        synchronized(counterLock) {
+            val updated = HashSet(prefs.getStringSet(KEY_DISABLED_RECEIVERS, emptySet()) ?: emptySet())
+            if (enabled) {
+                updated.remove(receiverId)
+            } else {
+                updated.add(receiverId)
+            }
+            prefs.edit().putStringSet(KEY_DISABLED_RECEIVERS, updated).apply()
+        }
     }
 
     fun recordLastForwarded(nowMs: Long = System.currentTimeMillis()) {
@@ -89,6 +117,7 @@ class RelayForwardingSettings(context: Context) {
         private const val KEY_LAST_FORWARDED_MS = "last_forwarded_ms"
         private const val KEY_HOOK_ATTEMPTS = "hook_attempts"
         private const val KEY_HOOK_FAILURES = "hook_failures"
+        private const val KEY_DISABLED_RECEIVERS = "disabled_receivers"
         private val counterLock = Any()
     }
 }

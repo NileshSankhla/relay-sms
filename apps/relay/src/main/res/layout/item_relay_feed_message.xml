@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/feed_item_card"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="@dimen/normal_margin"
+    android:background="@drawable/relay_card_outline"
+    android:orientation="vertical"
+    android:padding="@dimen/activity_margin">
+
+    <org.fossify.commons.views.MyTextView
+        android:id="@+id/feed_item_meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:alpha="0.7"
+        android:textSize="@dimen/smaller_text_size"
+        tools:text="Primary Phone · BANK-OTP · 14:05" />
+
+    <org.fossify.commons.views.MyTextView
+        android:id="@+id/feed_item_body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/small_margin"
+        android:textIsSelectable="false"
+        android:textSize="@dimen/bigger_text_size"
+        tools:text="Your verification code is 492817" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/feed_item_copy_btn"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/medium_margin"
+        app:cornerRadius="@dimen/material_button_corner_radius"
+        app:icon="@drawable/ic_copy_vector"
+        tools:text="Copy 492817" />
+
+</LinearLayout>

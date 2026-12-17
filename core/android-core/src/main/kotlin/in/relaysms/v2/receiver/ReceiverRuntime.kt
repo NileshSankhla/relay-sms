@@ -60,6 +60,9 @@ data class SyncOutcome(
     val errorCode: ReceiverErrorCode
 )
 
+fun shouldClearReceiverFeedOnSync(openCount: Int, feedItemCount: Int): Boolean =
+    openCount <= 0 && feedItemCount > 0
+
 class PendingEnrollment internal constructor(
     val deviceId: String,
     val label: String,
@@ -175,6 +178,18 @@ class ReceiverRuntime(
     fun clearFeed() {
         mutateAndPersistFeed { it.clearAll() }
         notifyChanged()
+    }
+
+    fun clearFeedIfNoOpenWindows(): Boolean {
+        val snap = consentSnapshot()
+        if (snap.isFailed || snap.isAnyWindowOpen) return false
+        if (feedModel.items().isEmpty()) return false
+        val cleared = mutateAndPersistFeed(bumpCloseAllEpoch = true) { it.clearAll() }
+        if (!cleared) {
+            invokeCodeCleared()
+        }
+        notifyChanged()
+        return true
     }
 
     fun statusSnapshot(): ReceiverStatusSnapshot = synchronized(lifecycleLock) {
@@ -831,7 +846,16 @@ class ReceiverRuntime(
                 statusTracker.recordError(ReceiverErrorCode.ROLLBACK_OR_CORRUPT_STATE)
             }
         }
-        val openCount = runCatching { cm.snapshot(clock.sample().wall).openCount }.getOrDefault(0)
+        val openCountSnapshot = runCatching { cm.snapshot(clock.sample().wall).openCount }
+        val openCount = openCountSnapshot.getOrDefault(0)
+        if (openCountSnapshot.isSuccess && !proto.isFailed &&
+            shouldClearReceiverFeedOnSync(openCount, activeFeedModel.items().size)
+        ) {
+            val cleared = mutateAndPersistFeed(bumpCloseAllEpoch = true) { it.clearAll() }
+            if (!cleared) {
+                invokeCodeCleared()
+            }
+        }
         val snap = statusTracker.snapshot(openCount, proto.isFailed, proto.isRepairRequired)
         notifyChanged()
         SyncOutcome(
