@@ -157,6 +157,9 @@ class RelayPairActivity : SimpleActivity() {
         val mode = roleStore.mode()
         val isBoth = mode == AppMode.BOTH
         binding.pairRoleSelectorGroup.beVisibleIf(isBoth)
+        binding.pairRoleSelectorGroup.isEnabled = !confirmBusy
+        binding.pairRoleReceiveRadio.isEnabled = !confirmBusy
+        binding.pairRoleSendRadio.isEnabled = !confirmBusy
         if (mode == AppMode.SENDER) {
             activeSlotMode = PairSlotMode.SEND_TO_RECEIVER
         } else if (mode == AppMode.RECEIVER) {

@@ -263,7 +263,7 @@ class RelaySectionActivity : SimpleActivity() {
 
     override fun onDestroy() {
         stopTicker()
-        ioExecutor.shutdownNow()
+        ioExecutor.shutdown()
         super.onDestroy()
     }
 
@@ -1026,6 +1026,7 @@ class RelaySectionActivity : SimpleActivity() {
         val showPairPrompt = pairedReceivers.isEmpty()
 
         binding.relaySenderSmsRoleRow.beVisibleIf(showSmsPrompt)
+        binding.relaySenderReadinessGap.beVisibleIf(showSmsPrompt && showPairPrompt)
         binding.relaySenderPairRow.beVisibleIf(showPairPrompt)
         binding.relaySenderReadinessHolder.beVisibleIf(showSmsPrompt || showPairPrompt)
 

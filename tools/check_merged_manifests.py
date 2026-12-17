@@ -84,16 +84,16 @@ ALLOWED_ACTIVITIES = {
     "in.relaysms.v2.ui.RelayAboutActivity",
     "org.fossify.commons.activities.CustomizationActivity",
     "org.fossify.commons.activities.ManageBlockedNumbersActivity",
-    "org.fossify.commons.activities.ContributorsActivity",
-    "org.fossify.commons.activities.FAQActivity",
-    "org.fossify.commons.activities.LicenseActivity",
-    "org.fossify.commons.activities.DonationActivity",
     "org.fossify.commons.activities.AppLockActivity",
     "com.google.android.gms.common.api.GoogleApiActivity",
 }
 
 DISALLOWED_ACTIVITIES = {
     "org.fossify.commons.activities.AboutActivity",
+    "org.fossify.commons.activities.ContributorsActivity",
+    "org.fossify.commons.activities.FAQActivity",
+    "org.fossify.commons.activities.LicenseActivity",
+    "org.fossify.commons.activities.DonationActivity",
     "in.relaysms.v2.RelayProbeActivity",
     "in.relaysms.v2.K1EnrollmentProbeActivity",
     "in.relaysms.v2.T2HostedProbeActivity",
@@ -197,6 +197,12 @@ def inspect_manifest(path: Path) -> list[str]:
         errors.append("application android:allowBackup must be 'false'")
     if app.attrib.get(f"{ANDROID_NS}usesCleartextTraffic") != "false":
         errors.append("application android:usesCleartextTraffic must be 'false'")
+    if app.attrib.get(f"{ANDROID_NS}networkSecurityConfig") != "@xml/network_security_config":
+        errors.append("application android:networkSecurityConfig must be '@xml/network_security_config'")
+    if app.attrib.get(f"{ANDROID_NS}fullBackupContent") != "@xml/backup_rules":
+        errors.append("application android:fullBackupContent must be '@xml/backup_rules'")
+    if app.attrib.get(f"{ANDROID_NS}dataExtractionRules") != "@xml/data_extraction_rules":
+        errors.append("application android:dataExtractionRules must be '@xml/data_extraction_rules'")
 
     aliases = {
         _normalize_component_name(c.attrib.get(f"{ANDROID_NS}name", "<unnamed>"), pkg): c
@@ -229,12 +235,18 @@ def inspect_manifest(path: Path) -> list[str]:
         ("in.relaysms.v2.ui.RelayPairActivity", "false"),
         ("in.relaysms.v2.ui.RelayQrScannerActivity", "false"),
         ("in.relaysms.v2.ui.RelayAboutActivity", "false"),
+        ("org.fossify.commons.activities.CustomizationActivity", "false"),
+        ("org.fossify.commons.activities.ManageBlockedNumbersActivity", "false"),
+        ("org.fossify.commons.activities.AppLockActivity", "false"),
     ):
         el = activities.get(req_act)
         if el is None:
             errors.append(f"Missing required <activity> {req_act}")
         elif el.attrib.get(f"{ANDROID_NS}exported") != expected_exp:
             errors.append(f"{req_act} must have android:exported='{expected_exp}'")
+    for act_name, act_el in sorted(activities.items()):
+        if act_name.startswith("org.fossify.commons.activities.") and act_el.attrib.get(f"{ANDROID_NS}exported") != "false":
+            errors.append(f"{act_name} must have android:exported='false'")
 
     services = {
         _normalize_component_name(c.attrib.get(f"{ANDROID_NS}name", "<unnamed>"), pkg): c
@@ -325,7 +337,7 @@ def _valid_sample_manifest() -> str:
         <uses-permission android:name="android.permission.READ_SMS" />
         <uses-permission android:name="android.permission.RECEIVE_SMS" />
         <uses-permission android:name="android.permission.SEND_SMS" />
-        <application android:allowBackup="false" android:usesCleartextTraffic="false">
+        <application android:allowBackup="false" android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules">
             <activity android:name="org.fossify.messages.activities.SplashActivity" android:exported="false" />
             <activity android:name="org.fossify.messages.activities.MainActivity" android:exported="true" />
             <activity android:name="org.fossify.messages.activities.SettingsActivity" android:exported="true" />
@@ -333,6 +345,7 @@ def _valid_sample_manifest() -> str:
             <activity android:name="org.fossify.messages.activities.ThreadActivity" android:exported="false" />
             <activity android:name="org.fossify.commons.activities.CustomizationActivity" android:exported="false" />
             <activity android:name="org.fossify.commons.activities.ManageBlockedNumbersActivity" android:exported="false" />
+            <activity android:name="org.fossify.commons.activities.AppLockActivity" android:exported="false" />
             <activity android:name="in.relaysms.v2.ui.RelaySectionActivity" android:exported="true" />
             <activity android:name="in.relaysms.v2.ui.RelayPairActivity" android:exported="false" />
             <activity android:name="in.relaysms.v2.ui.RelayQrScannerActivity" android:exported="false" />
@@ -371,6 +384,12 @@ def run_self_test() -> None:
             <application android:allowBackup="true" android:usesCleartextTraffic="true">
                 <activity android:name="org.fossify.messages.activities.MainActivity" android:exported="true" />
                 <activity android:name="org.fossify.commons.activities.AboutActivity" android:exported="false" />
+                <activity android:name="org.fossify.commons.activities.ContributorsActivity" android:exported="false" />
+                <activity android:name="org.fossify.commons.activities.FAQActivity" android:exported="false" />
+                <activity android:name="org.fossify.commons.activities.LicenseActivity" android:exported="false" />
+                <activity android:name="org.fossify.commons.activities.DonationActivity" android:exported="false" />
+                <activity android:name="org.fossify.commons.activities.CustomizationActivity" android:exported="true" />
+                <activity android:name="org.fossify.commons.activities.ManageBlockedNumbersActivity" android:exported="true" />
                 <activity android:name="in.relaysms.v2.RelayProbeActivity" android:exported="true" />
                 <activity android:name="in.relaysms.v2.K1EnrollmentProbeActivity" android:exported="true" />
                 <activity android:name="in.relaysms.v2.T2HostedProbeActivity" android:exported="true" />
@@ -391,7 +410,16 @@ def run_self_test() -> None:
         assert any("USE_BIOMETRIC" in e for e in errs), f"Expected missing USE_BIOMETRIC failure, got {errs}"
         assert any("allowBackup" in e for e in errs), f"Expected allowBackup failure, got {errs}"
         assert any("usesCleartextTraffic" in e for e in errs), f"Expected cleartext failure, got {errs}"
+        assert any("networkSecurityConfig" in e for e in errs), f"Expected networkSecurityConfig failure, got {errs}"
+        assert any("fullBackupContent" in e for e in errs), f"Expected fullBackupContent failure, got {errs}"
+        assert any("dataExtractionRules" in e for e in errs), f"Expected dataExtractionRules failure, got {errs}"
         assert any("org.fossify.commons.activities.AboutActivity" in e for e in errs), f"Expected AboutActivity failure, got {errs}"
+        assert any("org.fossify.commons.activities.ContributorsActivity" in e for e in errs), f"Expected ContributorsActivity failure, got {errs}"
+        assert any("org.fossify.commons.activities.FAQActivity" in e for e in errs), f"Expected FAQActivity failure, got {errs}"
+        assert any("org.fossify.commons.activities.LicenseActivity" in e for e in errs), f"Expected LicenseActivity failure, got {errs}"
+        assert any("org.fossify.commons.activities.DonationActivity" in e for e in errs), f"Expected DonationActivity failure, got {errs}"
+        assert any("CustomizationActivity must have android:exported='false'" in e for e in errs), f"Expected CustomizationActivity exported failure, got {errs}"
+        assert any("ManageBlockedNumbersActivity must have android:exported='false'" in e for e in errs), f"Expected ManageBlockedNumbersActivity exported failure, got {errs}"
         assert any("RelayProbeActivity" in e for e in errs), f"Expected probe activity failure, got {errs}"
         assert any("K1EnrollmentProbeActivity" in e for e in errs), f"Expected K1 probe activity failure, got {errs}"
         assert any("T2HostedProbeActivity" in e for e in errs), f"Expected T2 probe activity failure, got {errs}"
@@ -408,7 +436,8 @@ def run_self_test() -> None:
 
         print(
             "check_merged_manifests self-test: PASS (validated Fossify+Relay in.relaysms.v2 release manifest; "
-            "caught minSdk, disallowed/missing USE_BIOMETRIC permissions, allowBackup/cleartext, AboutActivity/probe leaks, "
+            "caught minSdk, disallowed/missing USE_BIOMETRIC permissions, allowBackup/cleartext/networkSecurityConfig/backupRules/dataExtractionRules, "
+            "About/Contributors/FAQ/License/Donation/probe leaks, exported retained Commons activities, "
             "disallowed/missing activity-aliases, foregroundServiceType, exported MessagingService, rogue components, and missing FileProvider/SmsReceiver)"
         )
 

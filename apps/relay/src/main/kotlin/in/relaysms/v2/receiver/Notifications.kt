@@ -17,13 +17,10 @@ import org.fossify.messages.R
 object Notifications {
     const val CHANNEL_WINDOW = "relaysms_consent_window"
     const val CHANNEL_CODE = "relaysms_code_ready"
-    const val CHANNEL_SENDER_SMS = "relaysms_sender_sms"
     const val NOTIF_ID_WINDOW = 2001
     const val NOTIF_ID_CODE = 2002
-    private const val NOTIF_ID_SENDER_BASE = 3000
 
     const val EXTRA_OPEN_TAB = "extra_open_tab"
-    const val EXTRA_THREAD_ID = "extra_thread_id"
     const val TAB_FEED = "feed"
     const val ACTION_CLOSE_ALL_WINDOWS = "in.relaysms.v2.receiver.ACTION_CLOSE_ALL_WINDOWS"
 
@@ -47,18 +44,8 @@ object Notifications {
             lockscreenVisibility = Notification.VISIBILITY_SECRET
             setShowBadge(true)
         }
-        val senderSmsChannel = NotificationChannel(
-            CHANNEL_SENDER_SMS,
-            context.getString(R.string.channel_sender_sms_name),
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = context.getString(R.string.channel_sender_sms_desc)
-            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-            setShowBadge(true)
-        }
         nm.createNotificationChannel(windowChannel)
         nm.createNotificationChannel(codeChannel)
-        nm.createNotificationChannel(senderSmsChannel)
     }
 
     fun buildWindowNotification(
@@ -148,43 +135,5 @@ object Notifications {
 
     fun cancelCodeNotification(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID_CODE)
-    }
-
-    /** Local SMS notification strictly for Sender mode (ROLE_SMS default SMS client). */
-    fun postSenderIncomingSmsNotification(
-        context: Context,
-        threadId: Long,
-        senderDisplay: String,
-        body: String
-    ) {
-        if (!AndroidRoleStore(context).mode().includesSender()) return
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        ensureChannels(context)
-        val launchIntent = Intent(context, RelaySectionActivity::class.java).apply {
-            putExtra(EXTRA_THREAD_ID, threadId)
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val notifId = NOTIF_ID_SENDER_BASE + ((threadId and 0x7FFF).toInt())
-        val pi = PendingIntent.getActivity(
-            context,
-            notifId,
-            launchIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val builder = NotificationCompat.Builder(context, CHANNEL_SENDER_SMS)
-            .setSmallIcon(R.drawable.ic_relay_notification)
-            .setContentTitle(senderDisplay.ifBlank { "SMS" })
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setAutoCancel(true)
-            .setCategory(Notification.CATEGORY_MESSAGE)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(pi)
-        context.getSystemService(NotificationManager::class.java)?.notify(notifId, builder.build())
     }
 }

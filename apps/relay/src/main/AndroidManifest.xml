@@ -165,6 +165,22 @@
             tools:node="remove" />
 
         <activity
+            android:name="org.fossify.commons.activities.ContributorsActivity"
+            tools:node="remove" />
+
+        <activity
+            android:name="org.fossify.commons.activities.FAQActivity"
+            tools:node="remove" />
+
+        <activity
+            android:name="org.fossify.commons.activities.LicenseActivity"
+            tools:node="remove" />
+
+        <activity
+            android:name="org.fossify.commons.activities.DonationActivity"
+            tools:node="remove" />
+
+        <activity
             android:name="in.relaysms.v2.ui.RelayAboutActivity"
             android:configChanges="orientation"
             android:exported="false"

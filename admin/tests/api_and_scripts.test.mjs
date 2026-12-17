@@ -32,6 +32,7 @@ import {
 } from '../../tools/setup_wizard.mjs';
 import {
   findUiNodeBounds,
+  findUiNodeText,
   isMainModule as isT2MainModule,
   parseArgs as parseT2Args,
   resolveFirebaseConfig as resolveT2FirebaseConfig,
@@ -883,6 +884,19 @@ test('tools/t2_synthetic_sender.mjs exact UI node matching avoids R.string.feed_
   assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Windows', { exact: false }), [540, 440]);
   assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Pair', { exact: false }), [540, 440]);
   assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Feed', { exact: false }), [284, 255]);
+});
+
+test('tools/t2_synthetic_sender.mjs extracts EditText text by resource-id for Build.MODEL clearing', () => {
+  const setupXml = [
+    '<hierarchy rotation="0">',
+    '  <node index="0" resource-id="in.relaysms.v2:id/relay_device_name_layout" text="" bounds="[60,800][1020,960]" />',
+    '  <node index="1" resource-id="in.relaysms.v2:id/relay_device_name_input" text="sdk_gphone64_x86_64" hint="Device Name" bounds="[60,820][1020,950]" />',
+    '</hierarchy>',
+  ].join('\n');
+
+  const pattern = /resource-id="in\.relaysms\.v2:id\/relay_device_name_input"/;
+  assert.equal(findUiNodeText(setupXml, pattern), 'sdk_gphone64_x86_64');
+  assert.deepEqual(findUiNodeBounds(setupXml, pattern), [540, 885]);
 });
 
 test('tools/t2_synthetic_sender.mjs parses Firebase flags, env fallbacks, and google-services.json cleanly', () => {

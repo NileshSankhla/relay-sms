@@ -227,6 +227,46 @@ export function findUiNodeBounds(xml, patternOrPredicate, { exact = false, prefe
   return matched
 }
 
+export function findUiNodeText(xml, patternOrPredicate) {
+  const nodes = xml.match(/<node [^>]+>/g) || []
+  for (const n of nodes) {
+    let isMatch = false
+    if (patternOrPredicate instanceof RegExp) {
+      if (patternOrPredicate.global || patternOrPredicate.sticky) patternOrPredicate.lastIndex = 0
+      isMatch = patternOrPredicate.test(n)
+    } else if (typeof patternOrPredicate === 'string') {
+      const textMatch = n.match(/\btext="([^"]*)"/)
+      isMatch = (textMatch ? textMatch[1] : '') === patternOrPredicate
+    }
+    if (isMatch) {
+      const m = n.match(/\btext="([^"]*)"/)
+      return m ? m[1] : ''
+    }
+  }
+  return null
+}
+
+async function replaceEditText(nodePattern, nextText, { hintText = '' } = {}) {
+  await tapText(nodePattern, { scrollIfNeeded: true })
+  await sleep(300)
+  // Move cursor to end, select all, and delete pre-filled text (e.g., Build.MODEL).
+  adbShell('input keyevent 123')
+  adbShell('input keycombination 113 29', { allowFail: true })
+  adbShell('input keyevent 67')
+  await sleep(250)
+
+  for (let pass = 0; pass < 3; pass++) {
+    const current = findUiNodeText(uiDump(), nodePattern)
+    if (!current || (hintText && current === hintText)) break
+    const delCount = Math.min(48, Math.max(current.length + 4, 16))
+    adbShell(`input keyevent 123 && i=0; while [ $i -lt ${delCount} ]; do input keyevent 67; i=$((i+1)); done`)
+    await sleep(250)
+  }
+
+  adbShell(`input text ${nextText}`)
+  await sleep(300)
+}
+
 function findBoundsCenter(xml, predicateRe) {
   return findUiNodeBounds(xml, predicateRe)
 }
@@ -584,8 +624,9 @@ async function main() {
       const setupUri = `relaysms://setup#c=${Buffer.from(JSON.stringify(setupObj), 'utf8').toString('base64url')}`
       adbShell(`am start -a android.intent.action.VIEW -d '${setupUri}' -n ${RELAY_SECTION_COMPONENT}`)
       await waitUiContains('Role: Receiver')
-      await tapText(/Device Name/i)
-      adbShell('input text Pixel10a-T2')
+      await replaceEditText(/resource-id="in\.relaysms\.v2:id\/relay_device_name_input"/, emuLabel, {
+        hintText: 'Device Name',
+      })
       hideImeIfOpen()
       await tapExactText('Finish Setup', { scrollIfNeeded: true })
       await touchFingerOnPrompt(1)

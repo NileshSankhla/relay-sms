@@ -184,10 +184,7 @@ class ReceiverRuntime(
         val snap = consentSnapshot()
         if (snap.isFailed || snap.isAnyWindowOpen) return false
         if (feedModel.items().isEmpty()) return false
-        val cleared = mutateAndPersistFeed(bumpCloseAllEpoch = true) { it.clearAll() }
-        if (!cleared) {
-            invokeCodeCleared()
-        }
+        mutateAndPersistFeed(bumpCloseAllEpoch = true) { it.clearAll() }
         notifyChanged()
         return true
     }
@@ -851,10 +848,7 @@ class ReceiverRuntime(
         if (openCountSnapshot.isSuccess && !proto.isFailed &&
             shouldClearReceiverFeedOnSync(openCount, activeFeedModel.items().size)
         ) {
-            val cleared = mutateAndPersistFeed(bumpCloseAllEpoch = true) { it.clearAll() }
-            if (!cleared) {
-                invokeCodeCleared()
-            }
+            mutateAndPersistFeed(bumpCloseAllEpoch = true) { it.clearAll() }
         }
         val snap = statusTracker.snapshot(openCount, proto.isFailed, proto.isRepairRequired)
         notifyChanged()

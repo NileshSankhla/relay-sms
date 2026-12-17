@@ -7,8 +7,6 @@
     <string name="channel_window_desc">Persistent indicator shown while a timed or Always-On consent window is active</string>
     <string name="channel_code_name">Relayed Messages</string>
     <string name="channel_code_desc">Generic lock-screen-private alert when a relayed SMS arrives</string>
-    <string name="channel_sender_sms_name">Incoming SMS</string>
-    <string name="channel_sender_sms_desc">Local SMS notifications when Relay SMS is your default SMS app</string>
 
     <string name="notif_window_title_timed">Relay consent window open</string>
     <string name="notif_window_title_always_on">Always On relay active</string>

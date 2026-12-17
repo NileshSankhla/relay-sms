@@ -48,8 +48,8 @@
 
                 <ImageView
                     android:id="@+id/about_app_icon"
-                    android:layout_width="@dimen/list_icon_size_extra_large"
-                    android:layout_height="@dimen/list_icon_size_extra_large"
+                    android:layout_width="@dimen/bigger_avatar_size"
+                    android:layout_height="@dimen/bigger_avatar_size"
                     android:contentDescription="@string/relay_sms_menu_title"
                     android:src="@mipmap/ic_launcher" />
 

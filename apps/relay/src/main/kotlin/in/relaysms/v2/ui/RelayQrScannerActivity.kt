@@ -121,10 +121,18 @@ class RelayQrScannerActivity : SimpleActivity() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener(
             {
+                if (isDestroyed || isFinishing) {
+                    startedCamera = false
+                    return@addListener
+                }
                 val provider = runCatching { future.get() }.getOrNull()
                 if (provider == null) {
                     startedCamera = false
                     toast(R.string.relay_scan_qr_camera_error)
+                    return@addListener
+                }
+                if (isDestroyed || isFinishing) {
+                    startedCamera = false
                     return@addListener
                 }
                 cameraProvider = provider
@@ -145,7 +153,9 @@ class RelayQrScannerActivity : SimpleActivity() {
                     )
                 }.onFailure {
                     startedCamera = false
-                    toast(R.string.relay_scan_qr_camera_error)
+                    if (!isDestroyed && !isFinishing) {
+                        toast(R.string.relay_scan_qr_camera_error)
+                    }
                 }
             },
             ContextCompat.getMainExecutor(this)
