@@ -161,6 +161,10 @@
             android:parentActivityName="in.relaysms.v2.ui.RelaySectionActivity" />
 
         <activity
+            android:name="org.fossify.commons.activities.AboutActivity"
+            tools:node="remove" />
+
+        <activity
             android:name="in.relaysms.v2.ui.RelayAboutActivity"
             android:configChanges="orientation"
             android:exported="false"
