@@ -34,7 +34,7 @@ dependencies {
         implementation("com.google.firebase:firebase-annotations:18.0.0")
     }
     api(project(":jvm-core"))
-    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     api("androidx.core:core-ktx:1.18.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("com.google.firebase:firebase-common:23.0.0")
