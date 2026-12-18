@@ -8,6 +8,8 @@ import `in`.relaysms.v2.receiver.ReceiverRuntime
 import `in`.relaysms.v2.receiver.RuntimePhase
 import `in`.relaysms.v2.receiver.WindowForegroundService
 import `in`.relaysms.v2.sender.RelaySenderRuntime
+import org.fossify.commons.extensions.baseConfig
+import org.fossify.commons.helpers.SIDELOADING_FALSE
 
 /**
  * Initializes Relay SMS background runtimes, notification channels, and Firebase options
@@ -16,6 +18,7 @@ import `in`.relaysms.v2.sender.RelaySenderRuntime
 object RelayRuntimeBootstrap {
     fun initialize(context: Context) {
         val appContext = context.applicationContext ?: context
+        appContext.baseConfig.appSideloadingStatus = SIDELOADING_FALSE
         Notifications.ensureChannels(appContext)
         AndroidInstanceConfigStore.ensureFirebaseInitialized(appContext)
 

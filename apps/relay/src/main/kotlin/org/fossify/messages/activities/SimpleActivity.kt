@@ -1,9 +1,65 @@
 package org.fossify.messages.activities
 
+import android.os.Bundle
+import android.view.ViewGroup
+import android.widget.TextView
 import org.fossify.commons.activities.BaseSimpleActivity
+import org.fossify.commons.extensions.baseConfig
+import org.fossify.commons.extensions.beGone
+import org.fossify.commons.helpers.SIDELOADING_FALSE
 import org.fossify.messages.R
 
 open class SimpleActivity : BaseSimpleActivity() {
+
+    override fun getPackageName(): String {
+        val stackTrace = Thread.currentThread().stackTrace
+        for (element in stackTrace) {
+            val cls = element.className
+            if (cls.startsWith("org.fossify.commons")) {
+                return "org.fossify.messages"
+            }
+        }
+        return super.getPackageName()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        baseConfig.appSideloadingStatus = SIDELOADING_FALSE
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onResume() {
+        baseConfig.appSideloadingStatus = SIDELOADING_FALSE
+        super.onResume()
+        dismissFakeAppDialogs()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            dismissFakeAppDialogs()
+        }
+    }
+
+    private fun dismissFakeAppDialogs() {
+        try {
+            val decorView = window?.decorView as? ViewGroup ?: return
+            dismissFakeDialogsInView(decorView)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun dismissFakeDialogsInView(viewGroup: ViewGroup) {
+        for (i in 0 until viewGroup.childCount) {
+            val child = viewGroup.getChildAt(i)
+            if (child is TextView && child.text?.toString()?.contains("fake version", ignoreCase = true) == true) {
+                child.beGone()
+                (child.parent as? ViewGroup)?.beGone()
+            } else if (child is ViewGroup) {
+                dismissFakeDialogsInView(child)
+            }
+        }
+    }
+
     override fun getAppIconIDs() = arrayListOf(
         R.mipmap.ic_launcher_red,
         R.mipmap.ic_launcher_pink,
