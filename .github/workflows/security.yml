@@ -56,7 +56,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         if: matrix.language == 'java-kotlin'
         with:
-          gradle-version: '9.8.2'
           dependency-graph: disabled
       - name: Install Android SDK components for Kotlin analysis
         if: matrix.language == 'java-kotlin'
@@ -70,7 +69,7 @@ jobs:
       - name: Build JVM and Android modules for CodeQL
         if: matrix.language == 'java-kotlin'
         run: |
-          gradle --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
+          ./gradlew --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
             :jvm-core:compileTestKotlin :android-core:compileDebugKotlin :relay:compileDebugKotlin
       - name: Determine Code Scanning SARIF upload mode
         id: visibility

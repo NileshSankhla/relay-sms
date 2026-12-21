@@ -112,7 +112,10 @@ export function syncRelayOverrideOnUrlChange(
   const prevDerived = deriveDefaultRelayUrl(prevSupabaseUrl);
   const nextDerived = deriveDefaultRelayUrl(nextSupabaseUrl);
   const normalizedOverride = normalizeRelayMountUrl(trimmed);
-  if ((prevDerived && normalizedOverride === prevDerived) || (nextDerived && normalizedOverride === nextDerived)) {
+  if (
+    (prevDerived && normalizedOverride === prevDerived) ||
+    (nextDerived && normalizedOverride === nextDerived)
+  ) {
     return '';
   }
   return currentRelayOverride;
@@ -213,10 +216,13 @@ export function buildSupabaseDashboardLinks(supabaseUrl: string): SupabaseDashbo
   };
 }
 
-export function buildSetupWizardCommand(supabaseUrl: string, currentOrigin?: string | null): string {
+export function buildSetupWizardCommand(
+  supabaseUrl: string,
+  currentOrigin?: string | null,
+): string {
   const ref = extractSupabaseProjectRef(supabaseUrl);
   const cleanOrigin = currentOrigin ? validateHttpsProjectUrl(currentOrigin) : null;
-  const parts = ['node tools/setup_wizard.mjs'];
+  const parts = ['node scripts/dev/setup_wizard.mjs'];
   if (ref && SUPABASE_REF_RE.test(ref)) {
     parts.push(`--ref ${ref}`);
   }
@@ -230,7 +236,9 @@ export function validateInviteInput(
   roleRaw: string,
   labelRaw: string,
   ttlRaw: string | number,
-): { ok: true; role: InviteRoleChoice; label: string; ttlMinutes: number } | { ok: false; error: string } {
+):
+  | { ok: true; role: InviteRoleChoice; label: string; ttlMinutes: number }
+  | { ok: false; error: string } {
   const role: InviteRoleChoice | null =
     roleRaw === 'sender'
       ? 'sender'
@@ -399,11 +407,7 @@ export function classifyDeviceLifecycle(
   if (dev.revoked) return 'revoked';
   const related = routes.filter((r) => r.sender === dev.id || r.receiver === dev.id);
   if (related.some((r) => r.active)) return 'route_active';
-  if (
-    related.some(
-      (r) => r.sender_confirmation !== null || r.receiver_confirmation !== null,
-    )
-  ) {
+  if (related.some((r) => r.sender_confirmation !== null || r.receiver_confirmation !== null)) {
     return 'paired';
   }
   if (dev.has_push_token === true) return 'push_ready';

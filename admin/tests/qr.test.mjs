@@ -75,15 +75,24 @@ function bchDecodeFormat(fmtBits) {
 
 function maskFn(mask, r, c) {
   switch (mask) {
-    case 0: return (r + c) % 2 === 0;
-    case 1: return r % 2 === 0;
-    case 2: return c % 3 === 0;
-    case 3: return (r + c) % 3 === 0;
-    case 4: return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
-    case 5: return ((r * c) % 2) + ((r * c) % 3) === 0;
-    case 6: return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0;
-    case 7: return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0;
-    default: throw new Error(`Bad mask ${mask}`);
+    case 0:
+      return (r + c) % 2 === 0;
+    case 1:
+      return r % 2 === 0;
+    case 2:
+      return c % 3 === 0;
+    case 3:
+      return (r + c) % 3 === 0;
+    case 4:
+      return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+    case 5:
+      return ((r * c) % 2) + ((r * c) % 3) === 0;
+    case 6:
+      return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0;
+    case 7:
+      return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0;
+    default:
+      throw new Error(`Bad mask ${mask}`);
   }
 }
 
@@ -228,8 +237,7 @@ function decodeAndVerifyQrFromSvg(text) {
     col -= 2;
   }
 
-  const totalCodewords =
-    spec.g1B * (spec.g1D + spec.ecc) + spec.g2B * (spec.g2D + spec.ecc);
+  const totalCodewords = spec.g1B * (spec.g1D + spec.ecc) + spec.g2B * (spec.g2D + spec.ecc);
   const codewords = new Uint8Array(totalCodewords);
   for (let i = 0; i < totalCodewords; i++) {
     let v = 0;

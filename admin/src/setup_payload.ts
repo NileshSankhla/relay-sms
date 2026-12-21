@@ -18,7 +18,10 @@ function encodeUtf8Base64Url(text: string): string {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export function resolveFirebaseAppIdForRole(fb: FirebasePublicConfig, role: InviteRoleChoice): string {
+export function resolveFirebaseAppIdForRole(
+  fb: FirebasePublicConfig,
+  role: InviteRoleChoice,
+): string {
   const unified = fb.appId?.trim() ?? '';
   if (unified) return unified;
   if (role === 'both') {
@@ -33,9 +36,9 @@ export function hasFirebaseForRole(cfg: RuntimeConfig, role: InviteRoleChoice): 
   const appId = resolveFirebaseAppIdForRole(fb, role);
   return Boolean(
     fb.projectId.trim() &&
-      /^\d{4,32}$/.test(fb.senderId.trim()) &&
-      fb.apiKey.trim().length >= 16 &&
-      appId.includes(':'),
+    /^\d{4,32}$/.test(fb.senderId.trim()) &&
+    fb.apiKey.trim().length >= 16 &&
+    appId.includes(':'),
   );
 }
 
@@ -71,7 +74,11 @@ export function buildSetupBundle(
       typeof inviteOrPair.sender === 'string' ? inviteOrPair.sender.trim().toLowerCase() : '';
     const receiverToken =
       typeof inviteOrPair.receiver === 'string' ? inviteOrPair.receiver.trim().toLowerCase() : '';
-    if (!isValidHex64(senderToken) || !isValidHex64(receiverToken) || senderToken === receiverToken) {
+    if (
+      !isValidHex64(senderToken) ||
+      !isValidHex64(receiverToken) ||
+      senderToken === receiverToken
+    ) {
       return null;
     }
     payload = {

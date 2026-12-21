@@ -4,7 +4,8 @@ export const STRINGS = {
     subtitle: 'Zero-knowledge control plane · Memory-only session',
     noscript: 'JavaScript is required to run the Relay SMS v2 Admin Panel.',
     configBannerPreconfigured: 'Instance target loaded (local server / saved public config).',
-    configBannerManual: 'Complete the 5-Minute Setup Wizard below to connect your Supabase and Firebase instance.',
+    configBannerManual:
+      'Complete the 5-Minute Setup Wizard below to connect your Supabase and Firebase instance.',
     toggleConfigOverride: 'Edit in Setup Wizard',
     hideConfigOverride: 'Hide config details',
     forgetSavedConfig: 'Forget Saved Instance',
@@ -35,7 +36,8 @@ export const STRINGS = {
     relayUrlPlaceholder: 'https://your-project-ref.supabase.co/functions/v1/relay/',
     firebaseHeading: 'Public Firebase Options (for Device Setup QRs)',
     firebaseImportButton: 'Load from google-services.json (local RAM only)',
-    firebaseImportLoaded: 'Loaded Firebase public options from JSON file in browser RAM (never uploaded).',
+    firebaseImportLoaded:
+      'Loaded Firebase public options from JSON file in browser RAM (never uploaded).',
     firebaseImportFailed: 'Could not read Firebase public fields from the selected JSON file.',
     firebaseProjectIdLabel: 'Firebase Project ID',
     firebaseSenderIdLabel: 'Firebase Sender ID (Project Number)',
@@ -47,15 +49,18 @@ export const STRINGS = {
     savePublicConfigButton: 'Save Public Config Locally',
     urlRequiredError: 'Enter a valid HTTPS Supabase project URL (https://...).',
     keyRequiredError: 'Enter the Supabase publishable key.',
-    secretKeyRejectedError: 'Never paste a secret key (sb_secret_...) here. Use the public sb_publishable_... key only.',
+    secretKeyRejectedError:
+      'Never paste a secret key (sb_secret_...) here. Use the public sb_publishable_... key only.',
   },
   wizard: {
     title: '5-Minute Setup Wizard',
-    subtitle: 'Connect your own Supabase backend, import public Firebase config, deploy in one command, and run a live self-check.',
+    subtitle:
+      'Connect your own Supabase backend, import public Firebase config, deploy in one command, and run a live self-check.',
     backToSignIn: 'Proceed to Admin Sign In',
     backToControlPlane: 'Back to Control Plane',
     step1Title: '1. Supabase Connection',
-    step1Hint: 'Create or open your Supabase project, copy its Project URL and public sb_publishable_... key, and disable public email signups.',
+    step1Hint:
+      'Create or open your Supabase project, copy its Project URL and public sb_publishable_... key, and disable public email signups.',
     step1LinksLabel: 'Supabase Dashboard shortcuts:',
     linkSupabaseDashboard: 'Open Supabase Dashboard',
     linkSupabaseApiKeys: 'API Keys',
@@ -69,27 +74,35 @@ export const STRINGS = {
     step1KeyValid: 'Publishable key present',
     step1KeyEmpty: 'Publishable key required',
     step2Title: '2. Firebase Config (in.relaysms.v2)',
-    step2Hint: 'Register Android package in.relaysms.v2 in Firebase and drop your google-services.json here. Parsed strictly in browser RAM.',
+    step2Hint:
+      'Register Android package in.relaysms.v2 in Firebase and drop your google-services.json here. Parsed strictly in browser RAM.',
     linkFirebaseConsole: 'Open Firebase Console',
     dropzoneTitle: 'Drop google-services.json here',
-    dropzoneHint: 'Extracts Project ID, Sender ID, Public API Key, and in.relaysms.v2 App ID strictly in RAM. Never uploaded.',
+    dropzoneHint:
+      'Extracts Project ID, Sender ID, Public API Key, and in.relaysms.v2 App ID strictly in RAM. Never uploaded.',
     dropzoneButton: 'Choose google-services.json',
     dropzoneActiveHint: 'Release to read file in RAM',
     saveAndApplyButton: 'Save Config Locally & Update Checks',
     step3Title: '3. One-Command Deploy & Admin Provisioning',
-    step3Hint: 'Run this local script once to push database migrations, deploy the Edge function, configure FCM push secrets, and bootstrap your admin login.',
+    step3Hint:
+      'Run this local script once to push database migrations, deploy the Edge function, configure FCM push secrets, and bootstrap your admin login.',
     cliCommandLabel: 'Run in repository root:',
     copyCommandButton: 'Copy Command',
     copiedCommandNotice: 'Setup command copied to clipboard.',
-    cliBullet1: 'Links your Supabase project and applies migrations (60m message TTL, 3h dedupe, non-expiring/custom invites, push readiness flags).',
-    cliBullet2: 'Sets ADMIN_ORIGIN plus FCM_PROJECT_ID, FCM_CLIENT_EMAIL, and FCM_PRIVATE_KEY Edge secrets and deploys the relay function (--no-verify-jwt).',
-    cliBullet3: 'Creates and allowlists your admin user in relay_private.admins (TOTP MFA enrolled on first sign-in) and prints a ready-to-bookmark #c= URL.',
+    cliBullet1:
+      'Links your Supabase project and applies migrations (60m message TTL, 3h dedupe, non-expiring/custom invites, push readiness flags).',
+    cliBullet2:
+      'Sets ADMIN_ORIGIN plus FCM_PROJECT_ID, FCM_CLIENT_EMAIL, and FCM_PRIVATE_KEY Edge secrets and deploys the relay function (--no-verify-jwt).',
+    cliBullet3:
+      'Creates and allowlists your admin user in relay_private.admins (TOTP MFA enrolled on first sign-in) and prints a ready-to-bookmark #c= URL.',
     step4Title: '4. Live Integration Self-Check',
-    step4Hint: 'Verifies Edge reachability, ADMIN_ORIGIN CORS alignment, Supabase Auth readiness, admin aal2 MFA access, Edge FCM secrets, and device push tokens.',
+    step4Hint:
+      'Verifies Edge reachability, ADMIN_ORIGIN CORS alignment, Supabase Auth readiness, admin aal2 MFA access, Edge FCM secrets, and device push tokens.',
     runCheckButton: 'Run Integration Check',
     runningCheckButton: 'Running Checks...',
     goToSignInButton: 'Sign in with TOTP MFA to verify',
-    checkIdleHint: 'Click "Run Integration Check" to probe your configured Supabase & Relay Edge deployment.',
+    checkIdleHint:
+      'Click "Run Integration Check" to probe your configured Supabase & Relay Edge deployment.',
     lastCheckedPrefix: 'Last checked:',
     statusLabels: {
       pass: 'PASS',
@@ -100,13 +113,16 @@ export const STRINGS = {
     checks: {
       edgeHealthLabel: 'Edge Reachability & ADMIN_ORIGIN CORS',
       edgeHealthOk: 'Relay /functions/v1/relay/health responded 200 OK with valid CORS.',
-      edgeHealthForbidden: 'Relay /health returned HTTP 403 — check that Edge secret ADMIN_ORIGIN matches this exact page origin.',
+      edgeHealthForbidden:
+        'Relay /health returned HTTP 403 — check that Edge secret ADMIN_ORIGIN matches this exact page origin.',
       edgeHealthHttpPrefix: 'Relay /health returned unexpected HTTP',
-      edgeHealthCorsOrNetwork: 'Blocked by CORS or unreachable. Ensure relay Edge function is deployed and ADMIN_ORIGIN matches this origin.',
+      edgeHealthCorsOrNetwork:
+        'Blocked by CORS or unreachable. Ensure relay Edge function is deployed and ADMIN_ORIGIN matches this origin.',
       edgeHealthNoUrl: 'Enter a valid Supabase Project URL in Step 1 first.',
       authLabel: 'Supabase Auth Connectivity',
       authOkDisabled: 'Auth reachable (/auth/v1/settings OK); public email signups disabled.',
-      authOkSignupEnabled: 'Auth reachable, but public email signups are enabled. Disable signups under Auth -> Email Provider.',
+      authOkSignupEnabled:
+        'Auth reachable, but public email signups are enabled. Disable signups under Auth -> Email Provider.',
       authOkUnknown: 'Auth reachable (/auth/v1/settings OK).',
       authKeyRejected: 'Publishable key rejected by Supabase Auth (401/403). Check API Keys.',
       authHttpPrefix: 'Supabase Auth returned HTTP',
@@ -116,23 +132,27 @@ export const STRINGS = {
       adminOk: 'Authenticated aal2 session accepted by /v2/admin/registry (200 OK).',
       adminSignInRequired: 'Sign in with TOTP MFA to verify admin allowlist and aal2 access.',
       adminRejected401: 'Session rejected (401). Sign in again to obtain a fresh token.',
-      adminRejected403: 'Denied (403). Confirm admin UUID is in relay_private.admins, session is aal2, and ADMIN_ORIGIN matches.',
+      adminRejected403:
+        'Denied (403). Confirm admin UUID is in relay_private.admins, session is aal2, and ADMIN_ORIGIN matches.',
       adminNetworkError: 'Failed calling /v2/admin/registry (CORS or network error).',
       fcmLabel: 'Edge FCM Wake Secrets',
       fcmConfigured: 'FCM_PROJECT_ID, FCM_CLIENT_EMAIL, and FCM_PRIVATE_KEY are active on Edge.',
-      fcmMissing: 'Edge FCM secrets are not configured (fcm_configured: false). Apps will rely on polling until configured.',
+      fcmMissing:
+        'Edge FCM secrets are not configured (fcm_configured: false). Apps will rely on polling until configured.',
       fcmUnknown: 'Edge registry response did not include fcm_configured metadata.',
       fcmPending: 'Requires signed-in admin check (/v2/admin/registry).',
       devicePushLabel: 'Device Push Token Readiness',
       devicePushNone: 'No active devices enrolled yet. Issue an invite after setup.',
       devicePushAllReadySuffix: 'active device(s) have registered FCM push tokens.',
-      devicePushPartialSuffix: 'active device(s) have FCM push tokens (some devices lack push wake registration).',
+      devicePushPartialSuffix:
+        'active device(s) have FCM push tokens (some devices lack push wake registration).',
       devicePushPending: 'Requires signed-in admin check (/v2/admin/registry).',
     },
   },
   auth: {
     signInTitle: 'Admin Sign In',
-    signInHint: 'Sign in with your allowlisted admin email and password, then verify TOTP MFA (aal2). Nothing is stored in browser storage or cookies.',
+    signInHint:
+      'Sign in with your allowlisted admin email and password, then verify TOTP MFA (aal2). Nothing is stored in browser storage or cookies.',
     emailLabel: 'Admin Email',
     emailPlaceholder: 'admin@example.com',
     passwordLabel: 'Password',
@@ -141,7 +161,8 @@ export const STRINGS = {
     emailPasswordRequired: 'Email and password are required.',
     invalidCredentials: 'Sign-in failed. Check your email, password, and project configuration.',
     mfaVerifyTitle: 'Two-Factor Verification (TOTP)',
-    mfaVerifyHint: 'Enter the 6-digit code from your authenticator app to upgrade this session to aal2.',
+    mfaVerifyHint:
+      'Enter the 6-digit code from your authenticator app to upgrade this session to aal2.',
     mfaFactorLabelPrefix: 'Authenticator factor:',
     mfaCodeLabel: '6-digit TOTP Code',
     mfaCodePlaceholder: '123456',
@@ -149,7 +170,8 @@ export const STRINGS = {
     mfaInvalidCode: 'Enter a valid 6-digit numeric TOTP code.',
     mfaVerifyFailed: 'TOTP verification failed. Check the code and device clock, then try again.',
     mfaEnrollTitle: 'Enroll TOTP Authenticator',
-    mfaEnrollHint: 'No verified TOTP factor exists for this admin account. Scan this QR code (generated locally offline) or enter the Base32 secret manually, then confirm with a 6-digit code.',
+    mfaEnrollHint:
+      'No verified TOTP factor exists for this admin account. Scan this QR code (generated locally offline) or enter the Base32 secret manually, then confirm with a 6-digit code.',
     mfaSecretLabel: 'Manual Base32 Secret',
     mfaUriLabel: 'Provisioning URI',
     mfaCopySecret: 'Copy Secret',
@@ -163,26 +185,31 @@ export const STRINGS = {
     idleTimeoutNotice: 'Session locked after 10 minutes of inactivity. All memory cleared.',
     tokenExpiredNotice: 'Access token expired. Please sign in again.',
     unauthorizedNotice: 'Session rejected (401). Please sign in again.',
-    forbiddenNotice: 'Access denied (403). Verify admin allowlist membership, aal2 MFA, and ADMIN_ORIGIN.',
+    forbiddenNotice:
+      'Access denied (403). Verify admin allowlist membership, aal2 MFA, and ADMIN_ORIGIN.',
     rateLimitedNotice: 'Rate limit reached (429). Wait a moment before retrying.',
   },
   health: {
     checking: 'Health: checking...',
     healthyBoth: 'Health: Relay /health OK · Admin API OK',
-    healthyViaAdminCorsBlocked: 'Health: Edge reachable via authenticated /v2/admin/* OK (/health CORS blocked)',
+    healthyViaAdminCorsBlocked:
+      'Health: Edge reachable via authenticated /v2/admin/* OK (/health CORS blocked)',
     healthyPublicOnly: 'Health: Relay /health OK',
     unhealthyAdminFail: 'Health: /health unreachable or degraded; check Edge connectivity',
     errorPrefix: 'Health check error:',
     httpStatusPrefix: 'HTTP',
   },
   controlPlane: {
-    permanentPairingHeadline: 'Paired devices stay linked forever. Invites only unlock initial device setup.',
-    permanentPairingDetail: 'Once Sender and Receiver pair and are approved below, their route remains active across app restarts and reboots until you explicitly unpair or revoke a device.',
+    permanentPairingHeadline:
+      'Paired devices stay linked forever. Invites only unlock initial device setup.',
+    permanentPairingDetail:
+      'Once Sender and Receiver pair and are approved below, their route remains active across app restarts and reboots until you explicitly unpair or revoke a device.',
     runDiagnosticsButton: 'Run Integration Check',
   },
   invites: {
     sectionTitle: 'Enrollment Invites',
-    sectionHint: 'Generate a single-use enrollment invite for initial device onboarding. The 64-hex token stays in RAM only until cleared.',
+    sectionHint:
+      'Generate a single-use enrollment invite for initial device onboarding. The 64-hex token stays in RAM only until cleared.',
     roleLabel: 'Device Role',
     roleSender: 'Sender (forwards SMS)',
     roleReceiver: 'Receiver (receives SMS)',
@@ -203,14 +230,18 @@ export const STRINGS = {
     neverExpireLabel: 'Never expire',
     createButton: 'Issue Invite',
     createdNotice: 'One-time invite created. Deliver out-of-band and clear when done.',
-    createdBothNotice: 'Sender and Receiver one-time invites created. Deliver out-of-band and clear when done.',
-    bothPartialErrorPrefix: 'Sender invite was created and preserved below, but Receiver invite failed:',
+    createdBothNotice:
+      'Sender and Receiver one-time invites created. Deliver out-of-band and clear when done.',
+    bothPartialErrorPrefix:
+      'Sender invite was created and preserved below, but Receiver invite failed:',
     oneTimeTitle: 'One-Time Enrollment Invite (RAM only)',
     senderTokenLabel: 'Sender Fallback Token',
     receiverTokenLabel: 'Receiver Fallback Token',
     setupQrTitle: 'Phone Setup QR & Link (Instance Config + Invite)',
-    setupQrHint: 'Scan this QR or paste the Setup Link in the Relay SMS app during first-run setup.',
-    setupQrMissingFirebase: 'Add your public Firebase config (Step 2 of the Setup Wizard) to generate a one-scan Setup QR.',
+    setupQrHint:
+      'Scan this QR or paste the Setup Link in the Relay SMS app during first-run setup.',
+    setupQrMissingFirebase:
+      'Add your public Firebase config (Step 2 of the Setup Wizard) to generate a one-scan Setup QR.',
     openWizardFirebaseButton: 'Configure Firebase in Setup Wizard',
     copySetupLinkButton: 'Copy Setup Link',
     copiedSetupLinkNotice: 'Setup link copied to clipboard.',
@@ -248,7 +279,8 @@ export const STRINGS = {
     revokeButton: 'Revoke Device',
     closeAllWindowsButton: 'Close All Windows',
     confirmRevokePrefix: 'Permanently revoke device',
-    confirmRevokeSuffix: 'This immediately retires its credential and push token, purges queued blobs, deactivates all its routes, and emits peer_revoked to paired peers.',
+    confirmRevokeSuffix:
+      'This immediately retires its credential and push token, purges queued blobs, deactivates all its routes, and emits peer_revoked to paired peers.',
     revokeSuccess: 'Device revoked.',
     confirmCloseAllPrefix: 'Close active consent windows across',
     confirmCloseAllSuffix: 'active route(s) for receiver',
@@ -280,16 +312,19 @@ export const STRINGS = {
     approveButton: 'Approve Route',
     closeWindowButton: 'Close Window',
     unpairButton: 'Unpair',
-    confirmApprove: 'Confirm both devices display matching fingerprints and nonce hash before approving this route.',
+    confirmApprove:
+      'Confirm both devices display matching fingerprints and nonce hash before approving this route.',
     approveSuccess: 'Route approved and activated.',
     confirmCloseWindow: 'Send a close-window control record to both ends of this active route?',
     closeWindowSuccess: 'Close-window control issued.',
-    confirmUnpair: 'Unpair these devices? This deactivates the route, clears confirmations and queued blobs, and notifies both devices with peer_revoked.',
+    confirmUnpair:
+      'Unpair these devices? This deactivates the route, clears confirmations and queued blobs, and notifies both devices with peer_revoked.',
     unpairSuccess: 'Route unpaired.',
   },
   audit: {
     sectionTitle: 'Audit Log',
-    sectionHint: 'Latest 100 control-plane events (newest first). Zero SMS content or secrets are stored.',
+    sectionHint:
+      'Latest 100 control-plane events (newest first). Zero SMS content or secrets are stored.',
     empty: 'No audit log entries yet.',
     colTime: 'Time',
     colAction: 'Action',
@@ -297,7 +332,7 @@ export const STRINGS = {
       'create-invite': 'create-invite',
       'approve-route': 'approve-route',
       'close-window': 'close-window',
-      'unpair': 'unpair',
+      unpair: 'unpair',
       'revoke-installation': 'revoke-installation',
     } as Record<string, string>,
   },

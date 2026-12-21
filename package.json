@@ -3,7 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": {"test": "node --test tests/*.test.mjs"},
-  "dependencies": {"jose": "6.2.19", "zod": "4.6.7"},
-  "devDependencies": {"@electric-sql/pglite": "0.6.3"}
+  "scripts": {
+    "test": "node --test backend/tests/*.test.mjs"
+  },
+  "dependencies": {
+    "jose": "6.2.19",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "markdownlint-cli2": "0.25.0"
+  }
 }

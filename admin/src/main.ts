@@ -21,7 +21,8 @@ async function bootstrap(): Promise<void> {
   const api = new RelayAdminApi(() => store.getConfig());
   const controller = new AdminPanelController(root, store, api);
 
-  const hashCfg = typeof window !== 'undefined' ? parseConfigFromUrlHash(window.location.hash) : null;
+  const hashCfg =
+    typeof window !== 'undefined' ? parseConfigFromUrlHash(window.location.hash) : null;
   if (hashCfg) scrubUrlFragment();
 
   const savedCfg = loadSavedPublicConfig();
@@ -67,7 +68,14 @@ async function bootstrap(): Promise<void> {
     store.touchActivity();
   };
 
-  for (const eventName of ['pointerdown', 'keydown', 'mousemove', 'scroll', 'touchstart', 'focus']) {
+  for (const eventName of [
+    'pointerdown',
+    'keydown',
+    'mousemove',
+    'scroll',
+    'touchstart',
+    'focus',
+  ]) {
     window.addEventListener(eventName, onActivity, { passive: true });
   }
 

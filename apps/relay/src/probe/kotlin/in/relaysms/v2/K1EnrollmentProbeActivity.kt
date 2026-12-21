@@ -28,7 +28,7 @@ import relay.generateIdentity
 
 /**
  * Debug/r8Verify-only harness activity (excluded from `release` APK) driven by
- * `tools/verify_k1_biometric_emulator.sh` to verify real fingerprint CryptoObject auth
+ * `scripts/e2e/verify_k1_biometric_emulator.sh` to verify real fingerprint CryptoObject auth
  * and second-fingerprint invalidation against Android Keystore2 in `in.relaysms.v2`.
  */
 class K1EnrollmentProbeActivity : Activity() {

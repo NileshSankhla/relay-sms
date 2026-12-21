@@ -85,7 +85,7 @@ class FixtureTest(private val name:String) {
         @JvmStatic @Parameterized.Parameters(name="{0}") fun cases():List<String> =
             listOf("objects","must_reject").flatMap { fixtures[it].asJsonObject.keySet() }.also { check(it.size==24) }
     }
-    @Test fun completeSealedObjectHasExactVerdict(){
+    @Test fun completeSealedObjectHasExpectedResult(){
         val json=obj(name)
         val kind=json["kind"].asString
         val r=Rig(who=if(kind=="window")"A" else "R")

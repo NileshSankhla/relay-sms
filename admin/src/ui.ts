@@ -11,7 +11,6 @@ import {
   classifyRoute,
   DEFAULT_INVITE_TTL_MINUTES,
   deriveDefaultRelayUrl,
-  extractSupabaseProjectRef,
   formatCountdownMs,
   formatHexGroups,
   formatInviteRoleBadge,
@@ -132,7 +131,11 @@ function makeSvgIcon(kind: IconKind, className = 'icon-svg'): SVGSVGElement {
   return svg;
 }
 
-function makeExternalAnchor(href: string, label: string, className = 'shortcut-link'): HTMLAnchorElement {
+function makeExternalAnchor(
+  href: string,
+  label: string,
+  className = 'shortcut-link',
+): HTMLAnchorElement {
   const a = el('a', className);
   a.href = href;
   a.target = '_blank';
@@ -201,14 +204,8 @@ export class AdminPanelController {
     const header = el('header', 'top-header');
     const brand = el('div', 'brand');
     const titleRow = el('div', 'brand-title-row');
-    titleRow.append(
-      makeSvgIcon('shield', 'brand-mark'),
-      el('h1', 'app-title', STRINGS.app.title),
-    );
-    brand.append(
-      titleRow,
-      el('p', 'app-subtitle', STRINGS.app.subtitle),
-    );
+    titleRow.append(makeSvgIcon('shield', 'brand-mark'), el('h1', 'app-title', STRINGS.app.title));
+    brand.append(titleRow, el('p', 'app-subtitle', STRINGS.app.subtitle));
 
     const headerControls = el('div', 'header-controls');
     const navRow = el('div', 'header-nav-row');
@@ -431,7 +428,12 @@ export class AdminPanelController {
     ]);
     const fcmConfigured =
       typeof registry.fcm_configured === 'boolean' ? registry.fcm_configured : null;
-    this.store.setDashboardData(registry.installations, registry.routes, audit.entries, fcmConfigured);
+    this.store.setDashboardData(
+      registry.installations,
+      registry.routes,
+      audit.entries,
+      fcmConfigured,
+    );
     await this.refreshHealth(true);
     this.render();
   }
@@ -525,7 +527,9 @@ export class AdminPanelController {
     );
     const linkAuthMfa = makeExternalAnchor(initLinks.authMfa, STRINGS.wizard.linkSupabaseAuthMfa);
     const refBadge = makeBadge(
-      initLinks.ref ? `${STRINGS.wizard.step1RefDetectedPrefix} ${initLinks.ref}` : STRINGS.wizard.step1RefPending,
+      initLinks.ref
+        ? `${STRINGS.wizard.step1RefDetectedPrefix} ${initLinks.ref}`
+        : STRINGS.wizard.step1RefPending,
       initLinks.ref ? 'ok' : 'neutral',
     );
     linksRow.append(linkHome, linkApiKeys, linkAuthEmail, linkAuthMfa, refBadge);
@@ -664,7 +668,7 @@ export class AdminPanelController {
       this.wizardLegacyDetailsOpen ||
       Boolean(
         !initialDraft.firebase.appId &&
-          (initialDraft.firebase.senderAppId || initialDraft.firebase.receiverAppId),
+        (initialDraft.firebase.senderAppId || initialDraft.firebase.receiverAppId),
       );
     legacyFbDetails.addEventListener('toggle', () => {
       this.wizardLegacyDetailsOpen = legacyFbDetails.open;
@@ -874,9 +878,12 @@ export class AdminPanelController {
     dropFileInput.addEventListener('change', () => {
       const picked = dropFileInput.files?.[0];
       if (!picked) return;
-      void picked.text().then(handleGoogleServicesText).catch(() => {
-        this.setStatus(STRINGS.config.firebaseImportFailed, 'error');
-      });
+      void picked
+        .text()
+        .then(handleGoogleServicesText)
+        .catch(() => {
+          this.setStatus(STRINGS.config.firebaseImportFailed, 'error');
+        });
     });
 
     dropzone.addEventListener('dragenter', (e) => {
@@ -898,9 +905,12 @@ export class AdminPanelController {
       dropTitle.textContent = STRINGS.wizard.dropzoneTitle;
       const dropped = e.dataTransfer?.files?.[0];
       if (!dropped) return;
-      void dropped.text().then(handleGoogleServicesText).catch(() => {
-        this.setStatus(STRINGS.config.firebaseImportFailed, 'error');
-      });
+      void dropped
+        .text()
+        .then(handleGoogleServicesText)
+        .catch(() => {
+          this.setStatus(STRINGS.config.firebaseImportFailed, 'error');
+        });
     });
 
     // Save config locally
@@ -916,7 +926,9 @@ export class AdminPanelController {
       savePublicConfig(nextCfg);
       this.store.setConfig(nextCfg, true);
       this.wizardDraft = null;
-      this.wizardRelayDetailsOpen = Boolean(resolveInitialRelayOverride(nextCfg.supabaseUrl, nextCfg.relayUrl));
+      this.wizardRelayDetailsOpen = Boolean(
+        resolveInitialRelayOverride(nextCfg.supabaseUrl, nextCfg.relayUrl),
+      );
       this.setStatus(STRINGS.app.savedConfigStored, 'ok');
       void this.refreshHealth(null);
       this.render();
@@ -970,7 +982,11 @@ export class AdminPanelController {
           const draft = getDraftSnapshot();
           const resolved = resolveWizardDiagnosticsDraft(draft);
           if (!resolved.ok) {
-            if (!this.store.hasConfig() || draft.supabaseUrl.trim() || draft.publishableKey.trim()) {
+            if (
+              !this.store.hasConfig() ||
+              draft.supabaseUrl.trim() ||
+              draft.publishableKey.trim()
+            ) {
               this.setStatus(resolved.error, 'error');
               return;
             }
@@ -1297,10 +1313,7 @@ export class AdminPanelController {
         const claims = this.store.getClaims();
         if (!aal1 || !claims) return;
         await this.api.deleteFactorBestEffort(aal1, enrollment.factorId);
-        const nextEnroll = await this.api.enrollTotp(
-          aal1,
-          `relay-admin-${randomFriendlySuffix()}`,
-        );
+        const nextEnroll = await this.api.enrollTotp(aal1, `relay-admin-${randomFriendlySuffix()}`);
         this.store.beginMfaEnroll(aal1, claims, nextEnroll);
         this.clearStatus();
         this.render();
@@ -1352,11 +1365,7 @@ export class AdminPanelController {
         }
         verifyBtn.disabled = true;
         try {
-          const upgraded = await this.api.challengeAndVerifyTotp(
-            aal1,
-            enrollment.factorId,
-            code,
-          );
+          const upgraded = await this.api.challengeAndVerifyTotp(aal1, enrollment.factorId, code);
           this.store.completeAuthentication(upgraded.accessToken, upgraded.claims);
           this.wizardOpen = false;
           this.clearStatus();
@@ -1390,7 +1399,11 @@ export class AdminPanelController {
       metaGroup.append(makeBadge(STRINGS.app.fcmStatusMissing, 'warn'));
     }
 
-    const diagBtn = el('button', 'btn btn-secondary btn-sm', STRINGS.controlPlane.runDiagnosticsButton);
+    const diagBtn = el(
+      'button',
+      'btn btn-secondary btn-sm',
+      STRINGS.controlPlane.runDiagnosticsButton,
+    );
     diagBtn.type = 'button';
     diagBtn.addEventListener('click', () => {
       this.wizardOpen = true;
@@ -1671,7 +1684,11 @@ export class AdminPanelController {
         copySenderBtn.addEventListener('click', () => {
           void this.copyToClipboard(bothPair.sender, STRINGS.invites.copiedSenderNotice);
         });
-        const copyReceiverBtn = el('button', 'btn btn-secondary', STRINGS.invites.copyReceiverButton);
+        const copyReceiverBtn = el(
+          'button',
+          'btn btn-secondary',
+          STRINGS.invites.copyReceiverButton,
+        );
         copyReceiverBtn.type = 'button';
         copyReceiverBtn.addEventListener('click', () => {
           void this.copyToClipboard(bothPair.receiver, STRINGS.invites.copiedReceiverNotice);
@@ -1739,11 +1756,16 @@ export class AdminPanelController {
 
     const lifecycleBadgeInfo = (kind: DeviceLifecycleKind): [string, BadgeTone] => {
       switch (kind) {
-        case 'route_active': return [STRINGS.devices.lifecycleRouteActive, 'ok'];
-        case 'paired': return [STRINGS.devices.lifecyclePaired, 'warn'];
-        case 'push_ready': return [STRINGS.devices.lifecyclePushReady, 'ok'];
-        case 'enrolled': return [STRINGS.devices.lifecycleEnrolled, 'neutral'];
-        case 'revoked': return [STRINGS.devices.lifecycleRevoked, 'bad'];
+        case 'route_active':
+          return [STRINGS.devices.lifecycleRouteActive, 'ok'];
+        case 'paired':
+          return [STRINGS.devices.lifecyclePaired, 'warn'];
+        case 'push_ready':
+          return [STRINGS.devices.lifecyclePushReady, 'ok'];
+        case 'enrolled':
+          return [STRINGS.devices.lifecycleEnrolled, 'neutral'];
+        case 'revoked':
+          return [STRINGS.devices.lifecycleRevoked, 'bad'];
       }
     };
 
@@ -1871,18 +1893,22 @@ export class AdminPanelController {
       return card;
     }
 
-    const byId = new Map<string, Installation>(
-      this.store.getInstallations().map((d) => [d.id, d]),
-    );
+    const byId = new Map<string, Installation>(this.store.getInstallations().map((d) => [d.id, d]));
 
     const statusBadgeInfo = (kind: RouteStatusKind): [string, BadgeTone] => {
       switch (kind) {
-        case 'active': return [STRINGS.routes.statusActive, 'ok'];
-        case 'ready': return [STRINGS.routes.statusReady, 'warn'];
-        case 'awaiting_peer': return [STRINGS.routes.statusAwaitingPeer, 'neutral'];
-        case 'mismatch': return [STRINGS.routes.statusMismatch, 'bad'];
-        case 'revoked_peer': return [STRINGS.routes.statusRevokedPeer, 'bad'];
-        case 'inactive': return [STRINGS.routes.statusInactive, 'neutral'];
+        case 'active':
+          return [STRINGS.routes.statusActive, 'ok'];
+        case 'ready':
+          return [STRINGS.routes.statusReady, 'warn'];
+        case 'awaiting_peer':
+          return [STRINGS.routes.statusAwaitingPeer, 'neutral'];
+        case 'mismatch':
+          return [STRINGS.routes.statusMismatch, 'bad'];
+        case 'revoked_peer':
+          return [STRINGS.routes.statusRevokedPeer, 'bad'];
+        case 'inactive':
+          return [STRINGS.routes.statusInactive, 'neutral'];
       }
     };
 
@@ -1949,7 +1975,8 @@ export class AdminPanelController {
 
       const senderFp = route.sender_confirmation?.self_fp ?? route.receiver_confirmation?.peer_fp;
       const receiverFp = route.receiver_confirmation?.self_fp ?? route.sender_confirmation?.peer_fp;
-      const nonceHash = route.sender_confirmation?.nonce_hash ?? route.receiver_confirmation?.nonce_hash;
+      const nonceHash =
+        route.sender_confirmation?.nonce_hash ?? route.receiver_confirmation?.nonce_hash;
 
       if (senderFp) {
         transcriptWrap.append(
@@ -2019,7 +2046,11 @@ export class AdminPanelController {
       }
 
       if (cls.canUnpair) {
-        const unpairBtn = el('button', 'btn btn-danger-outline btn-sm', STRINGS.routes.unpairButton);
+        const unpairBtn = el(
+          'button',
+          'btn btn-danger-outline btn-sm',
+          STRINGS.routes.unpairButton,
+        );
         unpairBtn.type = 'button';
         unpairBtn.addEventListener('click', () => {
           if (!window.confirm(STRINGS.routes.confirmUnpair)) return;

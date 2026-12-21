@@ -16,10 +16,10 @@ dependencies {
     testRuntimeOnly 'org.hamcrest:hamcrest-core:1.3'
 }
 test {
-    inputs.file(rootProject.file('fixtures/wire-v2.json'))
-    inputs.file(rootProject.file('fixtures/relay-conformance.json'))
-    systemProperty 'fixture.path', file(rootProject.file('fixtures/wire-v2.json')).absolutePath
-    systemProperty 'conformance.path', file(rootProject.file('fixtures/relay-conformance.json')).absolutePath
+    inputs.file(rootProject.file('protocol/vectors/wire-v2.json'))
+    inputs.file(rootProject.file('protocol/vectors/relay-conformance.json'))
+    systemProperty 'fixture.path', file(rootProject.file('protocol/vectors/wire-v2.json')).absolutePath
+    systemProperty 'conformance.path', file(rootProject.file('protocol/vectors/relay-conformance.json')).absolutePath
 }
 // The module contains ordinary Kotlin sources only and has no scripting plugin.
 configurations.matching { it.name.startsWith('kotlinCompilerPluginClasspath') }.configureEach {

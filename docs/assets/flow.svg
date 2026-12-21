@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="250" viewBox="0 0 960 250" role="img" aria-labelledby="title desc">
+  <title id="title">Relay SMS message flow</title>
+  <desc id="desc">A sender phone seals an SMS. A self-hosted relay queues the encrypted message and sends a generic push wake-up through Firebase Cloud Messaging. The receiver phone fetches and decrypts the message.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#3f6b78"/>
+    </marker>
+    <style>
+      .box { fill: #f1f8f7; stroke: #2b6a65; stroke-width: 2; rx: 16 }
+      .title { font: 600 17px system-ui, sans-serif; fill: #122a35 }
+      .detail { font: 13px system-ui, sans-serif; fill: #3e5962 }
+      .arrow { stroke: #3f6b78; stroke-width: 2.5; marker-end: url(#arrow) }
+    </style>
+  </defs>
+  <rect width="960" height="250" rx="22" fill="#fbfdfd"/>
+  <g>
+    <rect class="box" x="20" y="67" width="150" height="108"/>
+    <text class="title" x="95" y="105" text-anchor="middle">Sender phone</text>
+    <text class="detail" x="95" y="132" text-anchor="middle">New SMS</text>
+    <text class="detail" x="95" y="151" text-anchor="middle">consent enabled</text>
+    <rect class="box" x="210" y="67" width="150" height="108"/>
+    <text class="title" x="285" y="105" text-anchor="middle">Sealed message</text>
+    <text class="detail" x="285" y="132" text-anchor="middle">Encrypted on device</text>
+    <text class="detail" x="285" y="151" text-anchor="middle">relay cannot read</text>
+    <rect class="box" x="400" y="67" width="150" height="108"/>
+    <text class="title" x="475" y="105" text-anchor="middle">Self-hosted relay</text>
+    <text class="detail" x="475" y="132" text-anchor="middle">Encrypted queue</text>
+    <text class="detail" x="475" y="151" text-anchor="middle">route controls</text>
+    <rect class="box" x="590" y="67" width="150" height="108"/>
+    <text class="title" x="665" y="105" text-anchor="middle">Push wake-up</text>
+    <text class="detail" x="665" y="132" text-anchor="middle">Firebase Cloud</text>
+    <text class="detail" x="665" y="151" text-anchor="middle">Messaging</text>
+    <rect class="box" x="780" y="67" width="160" height="108"/>
+    <text class="title" x="860" y="105" text-anchor="middle">Receiver phone</text>
+    <text class="detail" x="860" y="132" text-anchor="middle">Fetches and decrypts</text>
+    <text class="detail" x="860" y="151" text-anchor="middle">during an open window</text>
+  </g>
+  <path class="arrow" d="M171 121h32"/>
+  <path class="arrow" d="M361 121h32"/>
+  <path class="arrow" d="M551 121h32"/>
+  <path class="arrow" d="M741 121h32"/>
+</svg>

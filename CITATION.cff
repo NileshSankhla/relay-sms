@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use Relay SMS in a project or publication, please cite this repository."
+title: "Relay SMS"
+type: software
+authors:
+  - family-names: "Sankhla"
+    given-names: "Nilesh"
+license: "GPL-3.0-or-later"
+repository-code: "https://github.com/NileshSankhla/relay-sms"
+url: "https://nileshsankhla.github.io/relay-sms/"

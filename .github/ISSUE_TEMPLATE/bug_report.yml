@@ -1,34 +1,59 @@
 name: Bug report
-description: Report unexpected behaviour in Relay SMS (do NOT include real OTPs, SMS text, phone numbers, or keys)
-labels: ["bug"]
+description: Report a reproducible problem with Relay SMS.
+title: "[Bug]: "
+labels:
+  - bug
 body:
-  - type: markdown
+  - type: input
+    id: version
     attributes:
-      value: |
-        **Never paste real SMS bodies, verification codes, phone numbers, bearer tokens, `.jks` keystores, or service-account JSON.**
-  - type: dropdown
-    id: component
-    attributes:
-      label: Component
-      options:
-        - Sender app (apps/sender)
-        - Receiver app (apps/receiver)
-        - Core crypto/protocol (core/)
-        - Supabase relay (backend/supabase)
-        - Admin panel (admin/)
-        - Self-hosting / CI (.github/)
+      label: App version
+      description: Include the release tag or commit.
+      placeholder: 0.10.0-rc.1
     validations:
       required: true
-  - type: textarea
-    id: description
+  - type: input
+    id: phone
     attributes:
-      label: What happened?
-      placeholder: Describe what failed, Android version / emulator or device, and error code shown on Status screen.
+      label: Phone model
+      placeholder: Manufacturer and model
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      placeholder: Android version and security patch if relevant
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Phone role
+      options:
+        - Sender
+        - Receiver
+        - Both
+        - Admin panel
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Steps to reproduce (synthetic test inputs only)
+      label: Steps to reproduce
+      description: Use synthetic messages and remove personal details.
     validations:
       required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: checkboxes
+    id: redacted
+    attributes:
+      label: Log safety
+      options:
+        - label: I removed SMS content, phone numbers, addresses, setup links, access tokens, keys, and service identifiers from any logs I share.
+          required: true

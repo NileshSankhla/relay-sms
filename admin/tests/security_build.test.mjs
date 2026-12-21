@@ -36,15 +36,21 @@ test('dist/index.html enforces strict CSP meta, zero inline script/style, and ex
   assert(!/<script(?![^>]*\bsrc=)/i.test(html), 'No inline <script> allowed');
   assert(!/\son[a-z]+=/i.test(html), 'No inline event handlers allowed');
   assert(
-    html.includes(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'">`),
+    html.includes(
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'">`,
+    ),
   );
   assert(html.includes('<meta name="referrer" content="no-referrer">'));
   assert.deepEqual(config, { configured: false });
   assert(
-    html.includes(`<link rel="stylesheet" href="./app.css" integrity="${expectedCssSri}" crossorigin="anonymous">`),
+    html.includes(
+      `<link rel="stylesheet" href="./app.css" integrity="${expectedCssSri}" crossorigin="anonymous">`,
+    ),
   );
   assert(
-    html.includes(`<script type="module" src="./app.js" integrity="${expectedJsSri}" crossorigin="anonymous"></script>`),
+    html.includes(
+      `<script type="module" src="./app.js" integrity="${expectedJsSri}" crossorigin="anonymous"></script>`,
+    ),
   );
 });
 
@@ -77,7 +83,10 @@ test('source and built dist contain zero unisolated Web Storage, cookies, unsafe
       assert(!pat.test(content), `Forbidden pattern ${pat} found in ${file}`);
     }
     if (file.startsWith(srcDir) && !file.endsWith('instance_store.ts')) {
-      assert(!/\blocalStorage\b/.test(content), `localStorage must only live in instance_store.ts, found in ${file}`);
+      assert(
+        !/\blocalStorage\b/.test(content),
+        `localStorage must only live in instance_store.ts, found in ${file}`,
+      );
     }
 
     // Ensure no external http:// or https:// URLs except allowed CSP / XML namespace / placeholder / official setup console links

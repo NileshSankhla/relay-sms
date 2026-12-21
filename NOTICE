@@ -41,6 +41,6 @@ Summary of Relay SMS Modifications to Upstream Fossify Messages:
    signing + Keystore AES-GCM state and auto-clearing receiver feed stores,
    libsodium `AndroidCrypto`, and Clock/Role adapters).
 
-Excluded Quarantine Notice:
-The earlier Relay SMS v1 prototype was quarantined and NONE of its source code or keys
-are reused in Relay SMS v2.
+Earlier prototype notice:
+Relay SMS v2 is a separate implementation. It does not reuse source code or keys from
+the earlier v1 prototype.

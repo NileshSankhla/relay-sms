@@ -1,0 +1,26 @@
+name: Issue and pull request hygiene
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          days-before-stale: 60
+          days-before-close: 14
+          stale-issue-message: This issue has had no recent activity. It will close in 14 days unless updated.
+          stale-pr-message: This pull request has had no recent activity. It will close in 14 days unless updated.
+          close-issue-message: Closed after the inactivity period. Reopen or comment if this still applies.
+          close-pr-message: Closed after the inactivity period. Reopen or comment if this still applies.
+          exempt-issue-labels: security,pinned,good first issue
+          exempt-pr-labels: security,pinned,good first issue

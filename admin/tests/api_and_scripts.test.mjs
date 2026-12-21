@@ -11,12 +11,12 @@ import {
   loadOrPreloadRuntimeConfig,
   parseStartArgs,
   startAdminServer,
-} from '../../tools/start_admin.mjs';
+} from '../../scripts/dev/start_admin.mjs';
 import {
   parseBootstrapArgs,
   sanitizeSecretError,
   verifyTargetRef,
-} from '../../tools/bootstrap_admin.mjs';
+} from '../../scripts/dev/bootstrap_admin.mjs';
 import {
   buildAdminConfigHashUrl,
   buildSecretsEnvFilePayload,
@@ -29,14 +29,14 @@ import {
   selectResolvedCliBinary,
   validateHttpsOrigin,
   withTempSecretEnvFile,
-} from '../../tools/setup_wizard.mjs';
+} from '../../scripts/dev/setup_wizard.mjs';
 import {
   findUiNodeBounds,
   findUiNodeText,
   isMainModule as isT2MainModule,
   parseArgs as parseT2Args,
   resolveFirebaseConfig as resolveT2FirebaseConfig,
-} from '../../tools/t2_synthetic_sender.mjs';
+} from '../../scripts/e2e/t2_synthetic_sender.mjs';
 
 const adminDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(adminDir, '..');
@@ -66,13 +66,20 @@ test('RelayAdminApi GoTrue auth, TOTP enroll/verify, and Relay Edge calls enforc
   const r1 = '22'.repeat(16);
 
   const mockFetch = async (url, init = {}) => {
-    calls.push({ url: String(url), method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body });
+    calls.push({
+      url: String(url),
+      method: init.method ?? 'GET',
+      headers: init.headers ?? {},
+      body: init.body,
+    });
     const u = String(url);
     if (u.endsWith('/auth/v1/token?grant_type=password')) {
       return new Response(JSON.stringify({ access_token: aal1 }), { status: 200 });
     }
     if (u.endsWith('/auth/v1/user') && (init.method ?? 'GET') === 'GET') {
-      return new Response(JSON.stringify({ id: '11111111-2222-4333-8444-555555555555' }), { status: 200 });
+      return new Response(JSON.stringify({ id: '11111111-2222-4333-8444-555555555555' }), {
+        status: 200,
+      });
     }
     if (u.endsWith('/auth/v1/factors') && (init.method ?? 'GET') === 'GET') {
       return new Response('', { status: 405, headers: { allow: 'POST' } });
@@ -130,7 +137,12 @@ test('RelayAdminApi GoTrue auth, TOTP enroll/verify, and Relay Edge calls enforc
         JSON.stringify({
           id: '11111111-2222-4333-8444-555555555555',
           factors: [
-            { id: 'fac-verified', factor_type: 'totp', status: 'verified', friendly_name: 'Admin TOTP' },
+            {
+              id: 'fac-verified',
+              factor_type: 'totp',
+              status: 'verified',
+              friendly_name: 'Admin TOTP',
+            },
           ],
         }),
         { status: 200 },
@@ -146,7 +158,11 @@ test('RelayAdminApi GoTrue auth, TOTP enroll/verify, and Relay Edge calls enforc
   const upgraded = await api.challengeAndVerifyTotp(login.accessToken, enrolled.factorId, '123456');
   assert.equal(upgraded.claims.aal, 'aal2');
 
-  const inv = await api.createInvite(upgraded.accessToken, { role: 'sender', label: 'Dad', ttl_minutes: 60 });
+  const inv = await api.createInvite(upgraded.accessToken, {
+    role: 'sender',
+    label: 'Dad',
+    ttl_minutes: 60,
+  });
   assert.equal(inv, 'ab'.repeat(32));
 
   // Verify Relay Edge /v2/admin/* does NOT include apikey header (CORS preflight only permits Authorization + Content-Type)
@@ -156,9 +172,27 @@ test('RelayAdminApi GoTrue auth, TOTP enroll/verify, and Relay Edge calls enforc
 
   // Close All Windows for receiver r1 closes only active routes targeting r1
   const closedCount = await api.closeAllWindowsForReceiver(upgraded.accessToken, r1, [
-    { sender: s1, receiver: r1, active: true, sender_confirmation: null, receiver_confirmation: null },
-    { sender: s2, receiver: r1, active: false, sender_confirmation: null, receiver_confirmation: null },
-    { sender: s1, receiver: '33'.repeat(16), active: true, sender_confirmation: null, receiver_confirmation: null },
+    {
+      sender: s1,
+      receiver: r1,
+      active: true,
+      sender_confirmation: null,
+      receiver_confirmation: null,
+    },
+    {
+      sender: s2,
+      receiver: r1,
+      active: false,
+      sender_confirmation: null,
+      receiver_confirmation: null,
+    },
+    {
+      sender: s1,
+      receiver: '33'.repeat(16),
+      active: true,
+      sender_confirmation: null,
+      receiver_confirmation: null,
+    },
   ]);
   assert.equal(closedCount, 1);
   const closeCalls = calls.filter((c) => c.url.endsWith('/v2/admin/close-window'));
@@ -182,12 +216,18 @@ test('network errors identify the endpoint without exposing query strings or fac
     },
   );
 
-  await assert.rejects(api.signInWithPassword('admin@example.com', 'test-password'), /Supabase Auth POST \/auth\/v1\/token/);
+  await assert.rejects(
+    api.signInWithPassword('admin@example.com', 'test-password'),
+    /Supabase Auth POST \/auth\/v1\/token/,
+  );
   await assert.rejects(
     api.challengeAndVerifyTotp('fixture-session', 'factor-id-123', '123456'),
     /Supabase Auth POST \/auth\/v1\/factors\/\{id\}\/challenge/,
   );
-  await assert.rejects(api.fetchRegistry('fixture-session'), /Relay POST \/functions\/v1\/relay\/v2\/admin\/registry/);
+  await assert.rejects(
+    api.fetchRegistry('fixture-session'),
+    /Relay POST \/functions\/v1\/relay\/v2\/admin\/registry/,
+  );
 });
 
 test('RelayAdminApi invokes fetch without binding this to the RelayAdminApi instance (prevents Window.fetch Illegal invocation)', async () => {
@@ -203,10 +243,14 @@ test('RelayAdminApi invokes fetch without binding this to the RelayAdminApi inst
       return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     }
     if (u.endsWith('/auth/v1/token?grant_type=password')) {
-      return Promise.resolve(new Response(JSON.stringify({ access_token: makeJwt('aal1') }), { status: 200 }));
+      return Promise.resolve(
+        new Response(JSON.stringify({ access_token: makeJwt('aal1') }), { status: 200 }),
+      );
     }
     if (u.endsWith('/functions/v1/relay/v2/admin/registry')) {
-      return Promise.resolve(new Response(JSON.stringify({ installations: [], routes: [] }), { status: 200 }));
+      return Promise.resolve(
+        new Response(JSON.stringify({ installations: [], routes: [] }), { status: 200 }),
+      );
     }
     if (u.endsWith('/auth/v1/logout?scope=local')) {
       return Promise.resolve(new Response('', { status: 204 }));
@@ -268,12 +312,15 @@ test('loadRuntimeConfig parses app-relative config.json', async () => {
   });
 });
 
-test('tools/start_admin.mjs generates 0600 certs outside repo and serves dist with strict CSP & Cache-Control: no-store', async () => {
+test('scripts/dev/start_admin.mjs generates 0600 certs outside repo and serves dist with strict CSP & Cache-Control: no-store', async () => {
   const tmpSecrets = mkdtempSync(path.join(os.tmpdir(), 'relaysms-tls-test-'));
   const tmpAdminDir = mkdtempSync(path.join(os.tmpdir(), 'relaysms-cfg-test-'));
   writeFileSync(
     path.join(tmpAdminDir, 'config.local.json'),
-    JSON.stringify({ supabaseUrl: 'https://demo.supabase.co', publishableKey: 'sb_publishable_test' }),
+    JSON.stringify({
+      supabaseUrl: 'https://demo.supabase.co',
+      publishableKey: 'sb_publishable_test',
+    }),
   );
 
   const started = await startAdminServer({
@@ -318,7 +365,9 @@ test('tools/start_admin.mjs generates 0600 certs outside repo and serves dist wi
     assert.equal(idx.headers['x-content-type-options'], 'nosniff');
     assert.equal(idx.headers['cache-control'], 'no-store');
     assert(idx.headers['content-security-policy'].includes("frame-ancestors 'none'"));
-    assert(idx.headers['content-security-policy'].includes("connect-src 'self' https://*.supabase.co"));
+    assert(
+      idx.headers['content-security-policy'].includes("connect-src 'self' https://*.supabase.co"),
+    );
     assert(!idx.headers['content-security-policy'].includes("'unsafe-inline'"));
     assert.equal(idx.body, readFileSync(path.join(adminDir, 'dist', 'index.html'), 'utf8'));
 
@@ -343,7 +392,7 @@ test('tools/start_admin.mjs generates 0600 certs outside repo and serves dist wi
   }
 });
 
-test('tools/start_admin.mjs rejects secret fields in config.local.json and invalid ports', () => {
+test('scripts/dev/start_admin.mjs rejects secret fields in config.local.json and invalid ports', () => {
   assert.throws(() => parseStartArgs(['--port', '0']), /Invalid --port/);
   assert.throws(() => parseStartArgs(['--port', '70000']), /Invalid --port/);
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'relaysms-badcfg-'));
@@ -366,7 +415,7 @@ test('tools/start_admin.mjs rejects secret fields in config.local.json and inval
   }
 });
 
-test('tools/bootstrap_admin.mjs validates args, scrubs secrets, and passes node --check', () => {
+test('scripts/dev/bootstrap_admin.mjs validates args, scrubs secrets, and passes node --check', () => {
   assert.throws(() => parseBootstrapArgs(['--password', 'abc']), /Refusing --password/);
   assert.deepEqual(parseBootstrapArgs(['--ref', 'abcdefghijklmnopqrst']), {
     ref: 'abcdefghijklmnopqrst',
@@ -381,29 +430,39 @@ test('tools/bootstrap_admin.mjs validates args, scrubs secrets, and passes node 
     'Failed with [REDACTED] and [REDACTED]',
   );
 
-  execFileSync(process.execPath, ['--check', path.join(repoRoot, 'tools', 'bootstrap_admin.mjs')]);
-  execFileSync(process.execPath, ['--check', path.join(repoRoot, 'tools', 'start_admin.mjs')]);
+  execFileSync(process.execPath, [
+    '--check',
+    path.join(repoRoot, 'scripts', 'dev', 'bootstrap_admin.mjs'),
+  ]);
+  execFileSync(process.execPath, [
+    '--check',
+    path.join(repoRoot, 'scripts', 'dev', 'start_admin.mjs'),
+  ]);
 
   // Non-TTY invocation must refuse cleanly without hanging
   assert.throws(
     () =>
       execFileSync(
         process.execPath,
-        [path.join(repoRoot, 'tools', 'bootstrap_admin.mjs'), '--ref', 'abcdefghijklmnopqrst'],
+        [
+          path.join(repoRoot, 'scripts', 'dev', 'bootstrap_admin.mjs'),
+          '--ref',
+          'abcdefghijklmnopqrst',
+        ],
         { input: '', encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
       ),
     (err) => err.status !== 0 && /interactively on a TTY/i.test(String(err.stderr)),
   );
 });
 
-test('tools/bootstrap_admin.mjs verifyTargetRef allows --allow-unlisted or TTY confirmation when staging-allowlist.json is missing', async () => {
+test('scripts/dev/bootstrap_admin.mjs verifyTargetRef allows --allow-unlisted or TTY confirmation when staging-allowlist.json is missing', async () => {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'relaysms-allowlist-'));
   try {
     const missingUrl = new URL('./missing-allowlist.json', `file://${tmpDir}/`);
     await verifyTargetRef('abcdefghijklmnopqrst', true, { allowlistUrl: missingUrl });
     await assert.rejects(
       verifyTargetRef('abcdefghijklmnopqrst', false, { allowlistUrl: missingUrl, isTTY: false }),
-      /not in tools\/staging-allowlist\.json/,
+      /not in scripts\/ops\/staging-allowlist\.json/,
     );
     await verifyTargetRef('abcdefghijklmnopqrst', false, {
       allowlistUrl: missingUrl,
@@ -437,8 +496,20 @@ test('RelayAdminApi preserves fcm_configured/has_push_token and accepts ttl_minu
           JSON.stringify({
             fcm_configured: true,
             installations: [
-              { id: '00'.repeat(16), role: 'sender', label: 'Pixel', revoked: false, has_push_token: true },
-              { id: '11'.repeat(16), role: 'receiver', label: 'Tablet', revoked: false, has_push_token: false },
+              {
+                id: '00'.repeat(16),
+                role: 'sender',
+                label: 'Pixel',
+                revoked: false,
+                has_push_token: true,
+              },
+              {
+                id: '11'.repeat(16),
+                role: 'receiver',
+                label: 'Tablet',
+                revoked: false,
+                has_push_token: false,
+              },
             ],
             routes: [],
           }),
@@ -450,9 +521,18 @@ test('RelayAdminApi preserves fcm_configured/has_push_token and accepts ttl_minu
   );
 
   const aal2 = makeJwt('aal2');
-  assert.equal(await api.createInvite(aal2, { role: 'sender', label: 'Pixel', ttl_minutes: 0 }), 'ef'.repeat(32));
-  assert.equal(await api.createInvite(aal2, { role: 'receiver', label: 'Tablet', ttl_minutes: 525600 }), 'ef'.repeat(32));
-  assert.deepEqual(seenInvites.map((x) => x.ttl_minutes), [0, 525600]);
+  assert.equal(
+    await api.createInvite(aal2, { role: 'sender', label: 'Pixel', ttl_minutes: 0 }),
+    'ef'.repeat(32),
+  );
+  assert.equal(
+    await api.createInvite(aal2, { role: 'receiver', label: 'Tablet', ttl_minutes: 525600 }),
+    'ef'.repeat(32),
+  );
+  assert.deepEqual(
+    seenInvites.map((x) => x.ttl_minutes),
+    [0, 525600],
+  );
 
   const reg = await api.fetchRegistry(aal2);
   assert.equal(reg.fcm_configured, true);
@@ -507,8 +587,20 @@ test('runIntegrationDiagnostics and checkIntegrationStatus report Edge health, C
           JSON.stringify({
             fcm_configured: false,
             installations: [
-              { id: '00'.repeat(16), role: 'sender', label: 'S1', revoked: false, has_push_token: true },
-              { id: '11'.repeat(16), role: 'receiver', label: 'R1', revoked: false, has_push_token: false },
+              {
+                id: '00'.repeat(16),
+                role: 'sender',
+                label: 'S1',
+                revoked: false,
+                has_push_token: true,
+              },
+              {
+                id: '11'.repeat(16),
+                role: 'receiver',
+                label: 'R1',
+                revoked: false,
+                has_push_token: false,
+              },
             ],
             routes: [],
           }),
@@ -550,8 +642,11 @@ test('runIntegrationDiagnostics and checkIntegrationStatus report Edge health, C
   assert.equal(corsFailReport.checks.find((c) => c.id === 'admin_access')?.status, 'fail');
 });
 
-test('tools/setup_wizard.mjs parses CLI flags, rejects secrets/invalid origins/refs, and guards main execution', () => {
-  assert.equal(isMainModule(import.meta.url, path.join(repoRoot, 'tools', 'setup_wizard.mjs')), false);
+test('scripts/dev/setup_wizard.mjs parses CLI flags, rejects secrets/invalid origins/refs, and guards main execution', () => {
+  assert.equal(
+    isMainModule(import.meta.url, path.join(repoRoot, 'scripts', 'dev', 'setup_wizard.mjs')),
+    false,
+  );
 
   assert.deepEqual(parseSetupArgs([]), {
     ref: null,
@@ -600,23 +695,35 @@ test('tools/setup_wizard.mjs parses CLI flags, rejects secrets/invalid origins/r
   assert.throws(() => parseSetupArgs(['--ref', 'bad-ref']), /20 lowercase alphanumeric/i);
   assert.throws(() => parseSetupArgs(['--ref']), /Missing value for --ref/i);
   assert.throws(() => parseSetupArgs(['--origin', 'http://alice.github.io']), /HTTPS origin/i);
-  assert.throws(() => parseSetupArgs(['--origin', 'https://alice.github.io/admin']), /HTTPS origin/i);
+  assert.throws(
+    () => parseSetupArgs(['--origin', 'https://alice.github.io/admin']),
+    /HTTPS origin/i,
+  );
   assert.throws(() => parseSetupArgs(['--unknown-flag']), /Unknown argument/);
 
-  execFileSync(process.execPath, ['--check', path.join(repoRoot, 'tools', 'setup_wizard.mjs')]);
+  execFileSync(process.execPath, [
+    '--check',
+    path.join(repoRoot, 'scripts', 'dev', 'setup_wizard.mjs'),
+  ]);
 
   assert.throws(
     () =>
       execFileSync(
         process.execPath,
-        [path.join(repoRoot, 'tools', 'setup_wizard.mjs'), '--ref', 'abcdefghijklmnopqrst', '--origin', 'https://alice.github.io'],
+        [
+          path.join(repoRoot, 'scripts', 'dev', 'setup_wizard.mjs'),
+          '--ref',
+          'abcdefghijklmnopqrst',
+          '--origin',
+          'https://alice.github.io',
+        ],
         { input: '', encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
       ),
     (err) => err.status !== 0 && /interactively on a TTY/i.test(String(err.stderr)),
   );
 });
 
-test('tools/setup_wizard.mjs extracts unified and legacy google-services.json configs safely', () => {
+test('scripts/dev/setup_wizard.mjs extracts unified and legacy google-services.json configs safely', () => {
   const unifiedJson = JSON.stringify({
     project_info: { project_id: 'relay-unified-proj', project_number: '123456789012' },
     client: [
@@ -685,20 +792,28 @@ test('tools/setup_wizard.mjs extracts unified and legacy google-services.json co
     appId: '1:554433221100:android:5555666677778888',
   });
 
-  assert.throws(() => extractGoogleServicesConfig('{"project_info":{}}'), /Invalid google-services\.json/i);
+  assert.throws(
+    () => extractGoogleServicesConfig('{"project_info":{}}'),
+    /Invalid google-services\.json/i,
+  );
   assert.throws(
     () =>
       extractGoogleServicesConfig(
         JSON.stringify({
           project_info: { project_id: 'p', project_number: '1234' },
-          client: [{ client_info: { mobilesdk_app_id: '1:1234:android:abcd' }, api_key: [{ current_key: 'sb_secret_oops123' }] }],
+          client: [
+            {
+              client_info: { mobilesdk_app_id: '1:1234:android:abcd' },
+              api_key: [{ current_key: 'sb_secret_oops123' }],
+            },
+          ],
         }),
       ),
     /secret/i,
   );
 });
 
-test('tools/setup_wizard.mjs parses FCM service account into 0600 temp env-file and scrubs secrets from errors', async () => {
+test('scripts/dev/setup_wizard.mjs parses FCM service account into 0600 temp env-file and scrubs secrets from errors', async () => {
   const beginHeader = ['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ');
   const endHeader = ['-----END', 'PRIVATE', 'KEY-----'].join(' ');
   const fakePem = `${beginHeader}\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKY=\n${endHeader}\n`;
@@ -722,8 +837,16 @@ test('tools/setup_wizard.mjs parses FCM service account into 0600 temp env-file 
   });
   assert(envPayload.includes('ADMIN_ORIGIN=https://alice.github.io\n'));
   assert(envPayload.includes('FCM_PROJECT_ID=relay-fcm-proj\n'));
-  assert(envPayload.includes('FCM_CLIENT_EMAIL=firebase-adminsdk@relay-fcm-proj.iam.gserviceaccount.com\n'));
-  assert(envPayload.includes(`FCM_PRIVATE_KEY="${beginHeader}\\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKY=\\n${endHeader}\\n"`));
+  assert(
+    envPayload.includes(
+      'FCM_CLIENT_EMAIL=firebase-adminsdk@relay-fcm-proj.iam.gserviceaccount.com\n',
+    ),
+  );
+  assert(
+    envPayload.includes(
+      `FCM_PRIVATE_KEY="${beginHeader}\\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKY=\\n${endHeader}\\n"`,
+    ),
+  );
 
   let capturedPath = '';
   let capturedContent = '';
@@ -757,7 +880,7 @@ test('tools/setup_wizard.mjs parses FCM service account into 0600 temp env-file 
   assert(scrubbed.includes('[REDACTED]'));
 });
 
-test('tools/setup_wizard.mjs builds #c= setup URLs that round-trip cleanly through admin parseConfigFromUrlHash', () => {
+test('scripts/dev/setup_wizard.mjs builds #c= setup URLs that round-trip cleanly through admin parseConfigFromUrlHash', () => {
   const url = buildAdminConfigHashUrl({
     origin: 'https://alice.github.io',
     supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co',
@@ -802,13 +925,16 @@ test('tools/setup_wizard.mjs builds #c= setup URLs that round-trip cleanly throu
   );
 });
 
-test('tools/setup_wizard.mjs filters Windows where shims for .exe and falls back to npx cache', () => {
+test('scripts/dev/setup_wizard.mjs filters Windows where shims for .exe and falls back to npx cache', () => {
   assert.equal(
     selectResolvedCliBinary(['C:\\npm\\supabase', 'C:\\npm\\supabase.cmd'], 'win32'),
     null,
   );
   assert.equal(
-    selectResolvedCliBinary(['C:\\npm\\supabase', 'C:\\npm\\supabase.cmd', 'C:\\tools\\Supabase.EXE'], 'win32'),
+    selectResolvedCliBinary(
+      ['C:\\npm\\supabase', 'C:\\npm\\supabase.cmd', 'C:\\tools\\Supabase.EXE'],
+      'win32',
+    ),
     'C:\\tools\\Supabase.EXE',
   );
   assert.equal(
@@ -851,9 +977,12 @@ test('tools/setup_wizard.mjs filters Windows where shims for .exe and falls back
   }
 });
 
-test('tools/t2_synthetic_sender.mjs exact UI node matching avoids R.string.feed_empty and duration substring collisions', () => {
+test('scripts/e2e/t2_synthetic_sender.mjs exact UI node matching avoids R.string.feed_empty and duration substring collisions', () => {
   assert.equal(
-    isT2MainModule(import.meta.url, path.join(repoRoot, 'tools', 't2_synthetic_sender.mjs')),
+    isT2MainModule(
+      import.meta.url,
+      path.join(repoRoot, 'scripts', 'e2e', 't2_synthetic_sender.mjs'),
+    ),
     false,
   );
 
@@ -886,7 +1015,7 @@ test('tools/t2_synthetic_sender.mjs exact UI node matching avoids R.string.feed_
   assert.deepEqual(findUiNodeBounds(feedEmptyXml, 'Feed', { exact: false }), [284, 255]);
 });
 
-test('tools/t2_synthetic_sender.mjs extracts EditText text by resource-id for Build.MODEL clearing', () => {
+test('scripts/e2e/t2_synthetic_sender.mjs extracts EditText text by resource-id for Build.MODEL clearing', () => {
   const setupXml = [
     '<hierarchy rotation="0">',
     '  <node index="0" resource-id="in.relaysms.v2:id/relay_device_name_layout" text="" bounds="[60,800][1020,960]" />',
@@ -899,7 +1028,7 @@ test('tools/t2_synthetic_sender.mjs extracts EditText text by resource-id for Bu
   assert.deepEqual(findUiNodeBounds(setupXml, pattern), [540, 885]);
 });
 
-test('tools/t2_synthetic_sender.mjs parses Firebase flags, env fallbacks, and google-services.json cleanly', () => {
+test('scripts/e2e/t2_synthetic_sender.mjs parses Firebase flags, env fallbacks, and google-services.json cleanly', () => {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), 't2-fb-test-'));
   try {
     const gsPath = path.join(tmpDir, 'google-services.json');
@@ -932,7 +1061,12 @@ test('tools/t2_synthetic_sender.mjs parses Firebase flags, env fallbacks, and go
 
     assert.equal(resolveT2FirebaseConfig({}, {}, path.join(tmpDir, 'empty')), null);
     assert.throws(
-      () => resolveT2FirebaseConfig({}, { FIREBASE_PROJECT_ID: 'only-one-field' }, path.join(tmpDir, 'empty')),
+      () =>
+        resolveT2FirebaseConfig(
+          {},
+          { FIREBASE_PROJECT_ID: 'only-one-field' },
+          path.join(tmpDir, 'empty'),
+        ),
       /Incomplete Firebase configuration/,
     );
   } finally {

@@ -11,7 +11,7 @@ import java.nio.ByteBuffer
 import java.security.SecureRandom
 
 /**
- * Pure Kotlin models and state machines for the Receiver app (Stage 4c-R).
+ * Pure Kotlin models and state machines for the receiver app.
  * Zero Android dependencies, zero plaintext persistence, fail-closed error tracking.
  */
 enum class ReceiverErrorCode {

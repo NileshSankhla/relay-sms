@@ -109,19 +109,9 @@ export interface HealthState {
 }
 
 export type RouteStatusKind =
-  | 'active'
-  | 'ready'
-  | 'awaiting_peer'
-  | 'mismatch'
-  | 'revoked_peer'
-  | 'inactive';
+  'active' | 'ready' | 'awaiting_peer' | 'mismatch' | 'revoked_peer' | 'inactive';
 
-export type DeviceLifecycleKind =
-  | 'enrolled'
-  | 'push_ready'
-  | 'paired'
-  | 'route_active'
-  | 'revoked';
+export type DeviceLifecycleKind = 'enrolled' | 'push_ready' | 'paired' | 'route_active' | 'revoked';
 
 export interface InviteTtlPreset {
   id: '1h' | '24h' | '7d' | '30d' | 'never';
@@ -132,11 +122,7 @@ export interface InviteTtlPreset {
 export type DiagnosticStatus = 'pass' | 'warn' | 'fail' | 'pending';
 
 export type DiagnosticCheckId =
-  | 'edge_health'
-  | 'auth_settings'
-  | 'admin_access'
-  | 'fcm_secrets'
-  | 'device_push';
+  'edge_health' | 'auth_settings' | 'admin_access' | 'fcm_secrets' | 'device_push';
 
 export interface DiagnosticCheckItem {
   id: DiagnosticCheckId;

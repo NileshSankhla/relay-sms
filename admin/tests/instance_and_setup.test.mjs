@@ -88,7 +88,10 @@ test('parseConfigFromUrlHash decodes base64url JSON and key-value fragments and 
   assert(kvHash);
   assert.equal(kvHash.supabaseUrl, 'https://demo2.supabase.co');
 
-  assert.equal(parseConfigFromUrlHash('#access_token=abc&supabaseUrl=https://demo.supabase.co'), null);
+  assert.equal(
+    parseConfigFromUrlHash('#access_token=abc&supabaseUrl=https://demo.supabase.co'),
+    null,
+  );
 });
 
 test('parseGoogleServicesJson and buildSetupBundle generate valid role-specific Setup QRs and links', () => {
@@ -248,7 +251,10 @@ test('buildSetupBundle encodes compound role=both payload into one Setup QR and 
   assert.equal('inviteToken' in parsed, false);
 
   assert(bothBundle.uri.startsWith('relaysms://setup#c='));
-  const decodedJson = Buffer.from(bothBundle.uri.slice('relaysms://setup#c='.length), 'base64url').toString('utf8');
+  const decodedJson = Buffer.from(
+    bothBundle.uri.slice('relaysms://setup#c='.length),
+    'base64url',
+  ).toString('utf8');
   assert.equal(decodedJson, bothBundle.json);
 
   const qr = encodeQrCode(bothBundle.json);

@@ -37,9 +37,10 @@ jobs:
           mkdir -p _site/admin _site/docs
           cp -R docs/site/* _site/
           cp -R admin/dist/* _site/admin/
-          # Publish strictly user-facing documentation; omit internal design/audit notes
-          cp docs/SELF_HOST_GUIDE.md docs/OWNER_CHECKLIST.md docs/PROTOCOL.md docs/API.md _site/docs/
-          cp README.md THREAT_MODEL.md LIMITATIONS.md SECURITY.md _site/docs/
+          rsync -a --exclude=site/ docs/ _site/docs/
+          cp docs/site/docs/index.html _site/docs/index.html
+          cp -R protocol/. _site/protocol/
+          cp README.md SECURITY.md _site/docs/
           touch _site/.nojekyll
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
