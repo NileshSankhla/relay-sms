@@ -7,7 +7,7 @@
     "test": "node --test backend/tests/*.test.mjs"
   },
   "dependencies": {
-    "jose": "6.2.19",
+    "jose": "6.3.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
