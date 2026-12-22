@@ -14,4 +14,4 @@ After deployment, issue setup invitations, enroll phones, pair them in person, a
 
 ## Authentication and staging checks
 
-Configure an asymmetric signing key and verify the published .well-known/jwks.json endpoint, key rotation, multi-factor enforcement, and a short admin session lifetime. The hosted verification script can check an explicitly allowlisted staging project; it has not been run in this repository task.
+Configure an asymmetric signing key and verify the published .well-known/jwks.json endpoint, key rotation, multi-factor enforcement, and a short admin session lifetime. The hosted verification script can check an explicitly allowlisted staging project; run it there before relying on a new deployment.

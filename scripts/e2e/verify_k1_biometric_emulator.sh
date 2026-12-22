@@ -50,6 +50,7 @@ for label in ("More", "I agree", "Next", "Start", "Continue", "Set up"):
 PY
 )
     if [ -n "$BTN" ]; then
+      # shellcheck disable=SC2086 # x and y must split into two arguments
       "$ADB_BIN" shell input tap $BTN
       sleep 1
     else
@@ -70,6 +71,7 @@ if m:
 PY
 )
       if [ -n "$DONE_XY" ]; then
+        # shellcheck disable=SC2086 # x and y must split into two arguments
         "$ADB_BIN" shell input tap $DONE_XY
         sleep 1
       fi

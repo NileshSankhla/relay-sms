@@ -63,5 +63,5 @@ test('F4: deployment prerequisites include asymmetric JWKS, short sessions and s
  assert.match(doc,/asymmetric signing key/i)
  assert.match(doc,/\.well-known\/jwks\.json/)
  assert.match(doc,/short admin session/i)
- assert.match(doc,/has not been run in this repository task/i)
+ assert.match(doc,/run it there before relying on a new deployment/i)
 })
