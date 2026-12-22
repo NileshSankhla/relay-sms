@@ -21,7 +21,7 @@ import relay.PairingUiState
 import relay.SetupInvitePayload
 
 /**
- * Debug/r8Verify-only harness helper (excluded from `release` APK) for `tools/t2_synthetic_sender.mjs`.
+ * Debug/r8Verify-only harness helper (excluded from `release` APK) for `scripts/e2e/t2_synthetic_sender.mjs`.
  * Drives Receiver-mode runtime verification in unified `in.relaysms.v2` without exposing message content,
  * addresses, private keys, or bearer credentials.
  */

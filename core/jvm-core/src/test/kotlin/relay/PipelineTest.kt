@@ -753,11 +753,11 @@ class PipelineTest {
         now[0] += 100L; env.sClock.at(now[0]); env.rClock.at(now[0])
         val m4 = builder.build(env.rPeer.id, "DEMO", "FOURTH-ERROR").request!!
         var errMsg: ReceivedMessage? = null
-        val verdict = env.rCore.receiveMessage(m4.blobHex.bytes()) { msg ->
+        val result = env.rCore.receiveMessage(m4.blobHex.bytes()) { msg ->
             errMsg = msg
             throw AssertionError("SENSITIVE_ERROR")
         }
-        assertEquals("sink_failed", verdict)
+        assertEquals("sink_failed", result)
         assertFalse(env.rCore.isFailed)
         val errRef = errMsg!!
         assertTrue(errRef.address.all { it == 0.toByte() })

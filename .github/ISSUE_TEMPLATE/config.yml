@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Questions and setup help
+    url: https://github.com/NileshSankhla/relay-sms/discussions/categories/q-a
+    about: Ask questions in GitHub Discussions.
+  - name: Ideas and product discussion
+    url: https://github.com/NileshSankhla/relay-sms/discussions/categories/ideas
+    about: Discuss product ideas before opening a feature request.
   - name: Security Vulnerability Reporting
     url: https://github.com/NileshSankhla/relay-sms/security/advisories/new
     about: Do not disclose security vulnerabilities in public issues. Use private advisory reporting instead.

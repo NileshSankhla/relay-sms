@@ -88,7 +88,11 @@ test('AdminSessionStore keeps state in RAM only, enforces aal2, clears on signou
   const aal2Claims = parseJwtClaims(aal2Jwt);
   store.completeAuthentication(aal2Jwt, aal2Claims);
   assert.equal(store.getStage(), 'authenticated');
-  assert.equal(store.getEnrollment(), null, 'Enrollment secret must be wiped after upgrade to aal2');
+  assert.equal(
+    store.getEnrollment(),
+    null,
+    'Enrollment secret must be wiped after upgrade to aal2',
+  );
 
   // Invite stored in RAM and cleared cleanly
   store.setIssuedInvite({
@@ -230,9 +234,12 @@ test('Supabase ref extraction, dashboard links, CLI command builder, invite pres
 
   assert.equal(
     buildSetupWizardCommand(`https://${ref}.supabase.co`, 'https://alice.github.io/relay-sms/'),
-    `node tools/setup_wizard.mjs --ref ${ref} --origin https://alice.github.io`,
+    `node scripts/dev/setup_wizard.mjs --ref ${ref} --origin https://alice.github.io`,
   );
-  assert.equal(buildSetupWizardCommand('', 'http://insecure.local'), 'node tools/setup_wizard.mjs');
+  assert.equal(
+    buildSetupWizardCommand('', 'http://insecure.local'),
+    'node scripts/dev/setup_wizard.mjs',
+  );
 
   assert.deepEqual(
     INVITE_TTL_PRESETS.map((p) => p.minutes),
@@ -247,14 +254,56 @@ test('Supabase ref extraction, dashboard links, CLI command builder, invite pres
   const s4 = '33'.repeat(16);
   const r1 = '44'.repeat(16);
   const routes = [
-    { sender: s3, receiver: r1, active: false, sender_confirmation: { nonce_hash: 'aa'.repeat(32), self_fp: s3, peer_fp: r1 }, receiver_confirmation: null },
-    { sender: s4, receiver: r1, active: true, sender_confirmation: null, receiver_confirmation: null },
+    {
+      sender: s3,
+      receiver: r1,
+      active: false,
+      sender_confirmation: { nonce_hash: 'aa'.repeat(32), self_fp: s3, peer_fp: r1 },
+      receiver_confirmation: null,
+    },
+    {
+      sender: s4,
+      receiver: r1,
+      active: true,
+      sender_confirmation: null,
+      receiver_confirmation: null,
+    },
   ];
-  assert.equal(classifyDeviceLifecycle({ id: s1, role: 'sender', label: 'S1', revoked: false, has_push_token: false }, routes), 'enrolled');
-  assert.equal(classifyDeviceLifecycle({ id: s2, role: 'sender', label: 'S2', revoked: false, has_push_token: true }, routes), 'push_ready');
-  assert.equal(classifyDeviceLifecycle({ id: s3, role: 'sender', label: 'S3', revoked: false, has_push_token: true }, routes), 'paired');
-  assert.equal(classifyDeviceLifecycle({ id: s4, role: 'sender', label: 'S4', revoked: false, has_push_token: true }, routes), 'route_active');
-  assert.equal(classifyDeviceLifecycle({ id: s4, role: 'sender', label: 'S4', revoked: true, has_push_token: false }, routes), 'revoked');
+  assert.equal(
+    classifyDeviceLifecycle(
+      { id: s1, role: 'sender', label: 'S1', revoked: false, has_push_token: false },
+      routes,
+    ),
+    'enrolled',
+  );
+  assert.equal(
+    classifyDeviceLifecycle(
+      { id: s2, role: 'sender', label: 'S2', revoked: false, has_push_token: true },
+      routes,
+    ),
+    'push_ready',
+  );
+  assert.equal(
+    classifyDeviceLifecycle(
+      { id: s3, role: 'sender', label: 'S3', revoked: false, has_push_token: true },
+      routes,
+    ),
+    'paired',
+  );
+  assert.equal(
+    classifyDeviceLifecycle(
+      { id: s4, role: 'sender', label: 'S4', revoked: false, has_push_token: true },
+      routes,
+    ),
+    'route_active',
+  );
+  assert.equal(
+    classifyDeviceLifecycle(
+      { id: s4, role: 'sender', label: 'S4', revoked: true, has_push_token: false },
+      routes,
+    ),
+    'revoked',
+  );
 });
 
 test('classifyRoute detects active, ready, awaiting_peer, mismatch, revoked_peer, and inactive states', () => {
@@ -336,9 +385,27 @@ test('classifyRoute detects active, ready, awaiting_peer, mismatch, revoked_peer
   assert.equal(revoked.status, 'revoked_peer');
 
   const activeRoutesForR1 = getActiveRoutesForReceiver(r1, [
-    { sender: s1, receiver: r1, active: true, sender_confirmation: null, receiver_confirmation: null },
-    { sender: '33'.repeat(16), receiver: r1, active: false, sender_confirmation: null, receiver_confirmation: null },
-    { sender: s1, receiver: r2, active: true, sender_confirmation: null, receiver_confirmation: null },
+    {
+      sender: s1,
+      receiver: r1,
+      active: true,
+      sender_confirmation: null,
+      receiver_confirmation: null,
+    },
+    {
+      sender: '33'.repeat(16),
+      receiver: r1,
+      active: false,
+      sender_confirmation: null,
+      receiver_confirmation: null,
+    },
+    {
+      sender: s1,
+      receiver: r2,
+      active: true,
+      sender_confirmation: null,
+      receiver_confirmation: null,
+    },
   ]);
   assert.equal(activeRoutesForR1.length, 1);
   assert.equal(activeRoutesForR1[0].sender, s1);
@@ -396,7 +463,10 @@ test('resolveWizardDiagnosticsDraft validates secrets/URLs and allows probing va
   assert.equal(noKey.canSave, false);
   assert.equal(noKey.config.supabaseUrl, 'https://bbbbbbbbbbbbbbbbbbbb.supabase.co');
   assert.equal(noKey.config.publishableKey, '');
-  assert.equal(noKey.config.relayUrl, 'https://bbbbbbbbbbbbbbbbbbbb.supabase.co/functions/v1/relay/');
+  assert.equal(
+    noKey.config.relayUrl,
+    'https://bbbbbbbbbbbbbbbbbbbb.supabase.co/functions/v1/relay/',
+  );
   assert.equal(noKey.config.firebase?.projectId, 'proj-1');
 
   // Valid URL + valid publishableKey -> ok: true, canSave: true

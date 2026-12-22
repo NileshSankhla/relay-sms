@@ -16,29 +16,31 @@ concurrency:
 
 jobs:
   jvm-core-and-vectors:
+    name: Core tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@d9d69bd53b82c40a04b07db222e699e178d0a04e # v6.5.0
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          gradle-version: '9.8.2'
           dependency-graph: disabled
       - name: Run jvm-core tests
-        run: gradle --no-daemon --dependency-verification=strict --console=plain :jvm-core:test
+        run: ./gradlew --no-daemon --dependency-verification=strict --console=plain :jvm-core:test
       - name: Verify reference crypto vectors against libsodium
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libsodium-dev
-          python3 tools/reference_vectors.py
+          python3 scripts/ci/reference_vectors.py
 
   backend-relay:
+    name: Backend (Postgres)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -77,6 +79,7 @@ jobs:
           npm test
 
   admin-panel:
+    name: Admin panel
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -96,6 +99,7 @@ jobs:
           npm --prefix admin test
 
   android-apps:
+    name: Android build
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -108,7 +112,6 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          gradle-version: '9.8.2'
           dependency-graph: disabled
       - name: Install Android SDK 36 & 37.2 components
         run: |
@@ -116,11 +119,55 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.2" "build-tools;36.0.0"
       - name: Build Debug & Release APK, run unit tests and Lint
         run: |
-          gradle --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
+          ./gradlew --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
             :jvm-core:test :android-core:testDebugUnitTest :relay:testDebugUnitTest \
             :relay:assembleDebug :relay:assembleRelease \
             :relay:lintDebug :relay:lintRelease
       - name: Verify merged release manifest allowlist
         run: |
-          python3 tools/check_merged_manifests.py
-          python3 tools/check_merged_manifests.py --self-test
+          python3 scripts/ci/check_merged_manifests.py
+          python3 scripts/ci/check_merged_manifests.py --self-test
+
+  lint-docs:
+    name: Lint & docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - name: Lint admin sources
+        run: |
+          npm --prefix admin ci --ignore-scripts --no-audit --no-fund
+          npm --prefix admin run lint
+      - name: Install shell and workflow linters
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends shellcheck
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.25.x'
+      - name: Install actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Check shell scripts and workflows
+        run: |
+          shellcheck scripts/*/*.sh
+          actionlint .github/workflows/*.yml
+      - name: Check local documentation links
+        run: python3 scripts/ci/check_docs.py
+      - name: Check Markdown style
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+        with:
+          globs: '**/*.md'
+      - name: Check external links
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        continue-on-error: true
+        with:
+          args: --no-progress --exclude 'localhost' --exclude '127.0.0.1' '**/*.md' '**/*.html'

@@ -37,7 +37,6 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          gradle-version: '9.8.2'
           dependency-graph: disabled
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -85,12 +84,12 @@ jobs:
           npm --prefix admin ci --ignore-scripts --no-audit --no-fund
           npm --prefix admin run typecheck
           npm --prefix admin test
-          python3 tools/reference_vectors.py
-          gradle --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
+          python3 scripts/ci/reference_vectors.py
+          ./gradlew --no-daemon --dependency-verification=strict --max-workers=2 --console=plain \
             -PRELAYSMS_VERSION_TAG="$RELAYSMS_VERSION_TAG" \
             :jvm-core:test :android-core:testDebugUnitTest :relay:testDebugUnitTest :relay:assembleRelease
-          python3 tools/check_merged_manifests.py
-          python3 tools/check_merged_manifests.py --self-test
+          python3 scripts/ci/check_merged_manifests.py
+          python3 scripts/ci/check_merged_manifests.py --self-test
 
       - name: Collect signed release APK and SHA256SUMS
         env:

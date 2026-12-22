@@ -17,31 +17,256 @@ interface VersionSpec {
 
 // ISO/IEC 18004 EC Level M specifications for Versions 1..25
 const VERSION_SPECS_M: readonly VersionSpec[] = [
-  { version: 1, totalBytes: 26, eccPerBlock: 10, g1Blocks: 1, g1Data: 16, g2Blocks: 0, g2Data: 0, alignments: [] },
-  { version: 2, totalBytes: 44, eccPerBlock: 16, g1Blocks: 1, g1Data: 28, g2Blocks: 0, g2Data: 0, alignments: [6, 18] },
-  { version: 3, totalBytes: 70, eccPerBlock: 26, g1Blocks: 1, g1Data: 44, g2Blocks: 0, g2Data: 0, alignments: [6, 22] },
-  { version: 4, totalBytes: 100, eccPerBlock: 18, g1Blocks: 2, g1Data: 32, g2Blocks: 0, g2Data: 0, alignments: [6, 26] },
-  { version: 5, totalBytes: 134, eccPerBlock: 24, g1Blocks: 2, g1Data: 43, g2Blocks: 0, g2Data: 0, alignments: [6, 30] },
-  { version: 6, totalBytes: 172, eccPerBlock: 16, g1Blocks: 4, g1Data: 27, g2Blocks: 0, g2Data: 0, alignments: [6, 34] },
-  { version: 7, totalBytes: 196, eccPerBlock: 18, g1Blocks: 4, g1Data: 31, g2Blocks: 0, g2Data: 0, alignments: [6, 22, 38] },
-  { version: 8, totalBytes: 242, eccPerBlock: 22, g1Blocks: 2, g1Data: 38, g2Blocks: 2, g2Data: 39, alignments: [6, 24, 42] },
-  { version: 9, totalBytes: 292, eccPerBlock: 22, g1Blocks: 3, g1Data: 36, g2Blocks: 2, g2Data: 37, alignments: [6, 26, 46] },
-  { version: 10, totalBytes: 346, eccPerBlock: 26, g1Blocks: 4, g1Data: 43, g2Blocks: 1, g2Data: 44, alignments: [6, 28, 50] },
-  { version: 11, totalBytes: 404, eccPerBlock: 30, g1Blocks: 1, g1Data: 50, g2Blocks: 4, g2Data: 51, alignments: [6, 30, 54] },
-  { version: 12, totalBytes: 466, eccPerBlock: 22, g1Blocks: 6, g1Data: 36, g2Blocks: 2, g2Data: 37, alignments: [6, 32, 58] },
-  { version: 13, totalBytes: 532, eccPerBlock: 22, g1Blocks: 8, g1Data: 37, g2Blocks: 1, g2Data: 38, alignments: [6, 34, 62] },
-  { version: 14, totalBytes: 581, eccPerBlock: 24, g1Blocks: 4, g1Data: 40, g2Blocks: 5, g2Data: 41, alignments: [6, 26, 46, 66] },
-  { version: 15, totalBytes: 655, eccPerBlock: 24, g1Blocks: 5, g1Data: 41, g2Blocks: 5, g2Data: 42, alignments: [6, 26, 48, 70] },
-  { version: 16, totalBytes: 733, eccPerBlock: 28, g1Blocks: 7, g1Data: 45, g2Blocks: 3, g2Data: 46, alignments: [6, 26, 50, 74] },
-  { version: 17, totalBytes: 815, eccPerBlock: 28, g1Blocks: 10, g1Data: 46, g2Blocks: 1, g2Data: 47, alignments: [6, 30, 54, 78] },
-  { version: 18, totalBytes: 901, eccPerBlock: 26, g1Blocks: 9, g1Data: 43, g2Blocks: 4, g2Data: 44, alignments: [6, 30, 56, 82] },
-  { version: 19, totalBytes: 991, eccPerBlock: 26, g1Blocks: 3, g1Data: 44, g2Blocks: 11, g2Data: 45, alignments: [6, 30, 58, 86] },
-  { version: 20, totalBytes: 1085, eccPerBlock: 26, g1Blocks: 3, g1Data: 41, g2Blocks: 13, g2Data: 42, alignments: [6, 34, 62, 90] },
-  { version: 21, totalBytes: 1156, eccPerBlock: 26, g1Blocks: 17, g1Data: 42, g2Blocks: 0, g2Data: 0, alignments: [6, 28, 50, 72, 94] },
-  { version: 22, totalBytes: 1258, eccPerBlock: 28, g1Blocks: 17, g1Data: 46, g2Blocks: 0, g2Data: 0, alignments: [6, 26, 50, 74, 98] },
-  { version: 23, totalBytes: 1364, eccPerBlock: 28, g1Blocks: 4, g1Data: 47, g2Blocks: 14, g2Data: 48, alignments: [6, 30, 54, 78, 102] },
-  { version: 24, totalBytes: 1474, eccPerBlock: 28, g1Blocks: 6, g1Data: 45, g2Blocks: 14, g2Data: 46, alignments: [6, 28, 54, 80, 106] },
-  { version: 25, totalBytes: 1588, eccPerBlock: 28, g1Blocks: 8, g1Data: 47, g2Blocks: 13, g2Data: 48, alignments: [6, 32, 58, 84, 110] },
+  {
+    version: 1,
+    totalBytes: 26,
+    eccPerBlock: 10,
+    g1Blocks: 1,
+    g1Data: 16,
+    g2Blocks: 0,
+    g2Data: 0,
+    alignments: [],
+  },
+  {
+    version: 2,
+    totalBytes: 44,
+    eccPerBlock: 16,
+    g1Blocks: 1,
+    g1Data: 28,
+    g2Blocks: 0,
+    g2Data: 0,
+    alignments: [6, 18],
+  },
+  {
+    version: 3,
+    totalBytes: 70,
+    eccPerBlock: 26,
+    g1Blocks: 1,
+    g1Data: 44,
+    g2Blocks: 0,
+    g2Data: 0,
+    alignments: [6, 22],
+  },
+  {
+    version: 4,
+    totalBytes: 100,
+    eccPerBlock: 18,
+    g1Blocks: 2,
+    g1Data: 32,
+    g2Blocks: 0,
+    g2Data: 0,
+    alignments: [6, 26],
+  },
+  {
+    version: 5,
+    totalBytes: 134,
+    eccPerBlock: 24,
+    g1Blocks: 2,
+    g1Data: 43,
+    g2Blocks: 0,
+    g2Data: 0,
+    alignments: [6, 30],
+  },
+  {
+    version: 6,
+    totalBytes: 172,
+    eccPerBlock: 16,
+    g1Blocks: 4,
+    g1Data: 27,
+    g2Blocks: 0,
+    g2Data: 0,
+    alignments: [6, 34],
+  },
+  {
+    version: 7,
+    totalBytes: 196,
+    eccPerBlock: 18,
+    g1Blocks: 4,
+    g1Data: 31,
+    g2Blocks: 0,
+    g2Data: 0,
+    alignments: [6, 22, 38],
+  },
+  {
+    version: 8,
+    totalBytes: 242,
+    eccPerBlock: 22,
+    g1Blocks: 2,
+    g1Data: 38,
+    g2Blocks: 2,
+    g2Data: 39,
+    alignments: [6, 24, 42],
+  },
+  {
+    version: 9,
+    totalBytes: 292,
+    eccPerBlock: 22,
+    g1Blocks: 3,
+    g1Data: 36,
+    g2Blocks: 2,
+    g2Data: 37,
+    alignments: [6, 26, 46],
+  },
+  {
+    version: 10,
+    totalBytes: 346,
+    eccPerBlock: 26,
+    g1Blocks: 4,
+    g1Data: 43,
+    g2Blocks: 1,
+    g2Data: 44,
+    alignments: [6, 28, 50],
+  },
+  {
+    version: 11,
+    totalBytes: 404,
+    eccPerBlock: 30,
+    g1Blocks: 1,
+    g1Data: 50,
+    g2Blocks: 4,
+    g2Data: 51,
+    alignments: [6, 30, 54],
+  },
+  {
+    version: 12,
+    totalBytes: 466,
+    eccPerBlock: 22,
+    g1Blocks: 6,
+    g1Data: 36,
+    g2Blocks: 2,
+    g2Data: 37,
+    alignments: [6, 32, 58],
+  },
+  {
+    version: 13,
+    totalBytes: 532,
+    eccPerBlock: 22,
+    g1Blocks: 8,
+    g1Data: 37,
+    g2Blocks: 1,
+    g2Data: 38,
+    alignments: [6, 34, 62],
+  },
+  {
+    version: 14,
+    totalBytes: 581,
+    eccPerBlock: 24,
+    g1Blocks: 4,
+    g1Data: 40,
+    g2Blocks: 5,
+    g2Data: 41,
+    alignments: [6, 26, 46, 66],
+  },
+  {
+    version: 15,
+    totalBytes: 655,
+    eccPerBlock: 24,
+    g1Blocks: 5,
+    g1Data: 41,
+    g2Blocks: 5,
+    g2Data: 42,
+    alignments: [6, 26, 48, 70],
+  },
+  {
+    version: 16,
+    totalBytes: 733,
+    eccPerBlock: 28,
+    g1Blocks: 7,
+    g1Data: 45,
+    g2Blocks: 3,
+    g2Data: 46,
+    alignments: [6, 26, 50, 74],
+  },
+  {
+    version: 17,
+    totalBytes: 815,
+    eccPerBlock: 28,
+    g1Blocks: 10,
+    g1Data: 46,
+    g2Blocks: 1,
+    g2Data: 47,
+    alignments: [6, 30, 54, 78],
+  },
+  {
+    version: 18,
+    totalBytes: 901,
+    eccPerBlock: 26,
+    g1Blocks: 9,
+    g1Data: 43,
+    g2Blocks: 4,
+    g2Data: 44,
+    alignments: [6, 30, 56, 82],
+  },
+  {
+    version: 19,
+    totalBytes: 991,
+    eccPerBlock: 26,
+    g1Blocks: 3,
+    g1Data: 44,
+    g2Blocks: 11,
+    g2Data: 45,
+    alignments: [6, 30, 58, 86],
+  },
+  {
+    version: 20,
+    totalBytes: 1085,
+    eccPerBlock: 26,
+    g1Blocks: 3,
+    g1Data: 41,
+    g2Blocks: 13,
+    g2Data: 42,
+    alignments: [6, 34, 62, 90],
+  },
+  {
+    version: 21,
+    totalBytes: 1156,
+    eccPerBlock: 26,
+    g1Blocks: 17,
+    g1Data: 42,
+    g2Blocks: 0,
+    g2Data: 0,
+    alignments: [6, 28, 50, 72, 94],
+  },
+  {
+    version: 22,
+    totalBytes: 1258,
+    eccPerBlock: 28,
+    g1Blocks: 17,
+    g1Data: 46,
+    g2Blocks: 0,
+    g2Data: 0,
+    alignments: [6, 26, 50, 74, 98],
+  },
+  {
+    version: 23,
+    totalBytes: 1364,
+    eccPerBlock: 28,
+    g1Blocks: 4,
+    g1Data: 47,
+    g2Blocks: 14,
+    g2Data: 48,
+    alignments: [6, 30, 54, 78, 102],
+  },
+  {
+    version: 24,
+    totalBytes: 1474,
+    eccPerBlock: 28,
+    g1Blocks: 6,
+    g1Data: 45,
+    g2Blocks: 14,
+    g2Data: 46,
+    alignments: [6, 28, 54, 80, 106],
+  },
+  {
+    version: 25,
+    totalBytes: 1588,
+    eccPerBlock: 28,
+    g1Blocks: 8,
+    g1Data: 47,
+    g2Blocks: 13,
+    g2Data: 48,
+    alignments: [6, 32, 58, 84, 110],
+  },
 ];
 
 const GF_EXP = new Uint8Array(512);
@@ -116,15 +341,24 @@ function encodeVersionInfo(version: number): number {
 
 function maskPredicate(mask: number, r: number, c: number): boolean {
   switch (mask) {
-    case 0: return (r + c) % 2 === 0;
-    case 1: return r % 2 === 0;
-    case 2: return c % 3 === 0;
-    case 3: return (r + c) % 3 === 0;
-    case 4: return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
-    case 5: return ((r * c) % 2) + ((r * c) % 3) === 0;
-    case 6: return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0;
-    case 7: return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0;
-    default: return false;
+    case 0:
+      return (r + c) % 2 === 0;
+    case 1:
+      return r % 2 === 0;
+    case 2:
+      return c % 3 === 0;
+    case 3:
+      return (r + c) % 3 === 0;
+    case 4:
+      return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+    case 5:
+      return ((r * c) % 2) + ((r * c) % 3) === 0;
+    case 6:
+      return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0;
+    case 7:
+      return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0;
+    default:
+      return false;
   }
 }
 
@@ -167,7 +401,11 @@ function penaltyScore(grid: Uint8Array, n: number): number {
   for (let r = 0; r < n - 1; r++) {
     for (let c = 0; c < n - 1; c++) {
       const v = grid[r * n + c]!;
-      if (v === grid[r * n + c + 1]! && v === grid[(r + 1) * n + c]! && v === grid[(r + 1) * n + c + 1]!) {
+      if (
+        v === grid[r * n + c + 1]! &&
+        v === grid[(r + 1) * n + c]! &&
+        v === grid[(r + 1) * n + c + 1]!
+      ) {
         score += 3;
       }
     }
@@ -217,7 +455,8 @@ export function encodeQrCode(text: string): QrMatrix {
   const payload = new TextEncoder().encode(text);
   let spec: VersionSpec | null = null;
   for (const candidate of VERSION_SPECS_M) {
-    const dataBytesCap = candidate.g1Blocks * candidate.g1Data + candidate.g2Blocks * candidate.g2Data;
+    const dataBytesCap =
+      candidate.g1Blocks * candidate.g1Data + candidate.g2Blocks * candidate.g2Data;
     const countBits = candidate.version <= 9 ? 8 : 16;
     const neededBits = 4 + countBits + payload.length * 8;
     if (neededBits <= dataBytesCap * 8) {
@@ -322,9 +561,7 @@ export function encodeQrCode(text: string): QrMatrix {
   for (const cy of spec.alignments) {
     for (const cx of spec.alignments) {
       const overlapsFinder =
-        (cy <= 8 && cx <= 8) ||
-        (cy <= 8 && cx >= n - 9) ||
-        (cy >= n - 9 && cx <= 8);
+        (cy <= 8 && cx <= 8) || (cy <= 8 && cx >= n - 9) || (cy >= n - 9 && cx <= 8);
       if (overlapsFinder) continue;
       for (let dr = -2; dr <= 2; dr++) {
         for (let dc = -2; dc <= 2; dc++) {
@@ -443,7 +680,10 @@ export function encodeQrCode(text: string): QrMatrix {
   return { version: spec.version, size: n, modules: bestModules };
 }
 
-export function qrSvgPath(matrix: QrMatrix, quietZone = 4): { viewBoxSize: number; pathData: string } {
+export function qrSvgPath(
+  matrix: QrMatrix,
+  quietZone = 4,
+): { viewBoxSize: number; pathData: string } {
   const parts: string[] = [];
   const n = matrix.size;
   for (let r = 0; r < n; r++) {

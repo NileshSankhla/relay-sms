@@ -44,10 +44,15 @@ function sanitizeFirebase(raw: unknown): FirebasePublicConfig | undefined {
   const appId = appIdRaw.trim();
   const senderAppId = typeof rec.senderAppId === 'string' ? rec.senderAppId.trim() : '';
   const receiverAppId = typeof rec.receiverAppId === 'string' ? rec.receiverAppId.trim() : '';
-  if ([projectId, senderId, apiKey, appId, senderAppId, receiverAppId].some(containsForbiddenSecretPattern)) {
+  if (
+    [projectId, senderId, apiKey, appId, senderAppId, receiverAppId].some(
+      containsForbiddenSecretPattern,
+    )
+  ) {
     return undefined;
   }
-  if (!projectId && !senderId && !apiKey && !appId && !senderAppId && !receiverAppId) return undefined;
+  if (!projectId && !senderId && !apiKey && !appId && !senderAppId && !receiverAppId)
+    return undefined;
   const out: FirebasePublicConfig = { projectId, senderId, apiKey, senderAppId, receiverAppId };
   if (appId) out.appId = appId;
   return out;
@@ -68,7 +73,7 @@ export function sanitizePublicRuntimeConfig(raw: unknown): RuntimeConfig | null 
   if (containsForbiddenSecretPattern(publishableKey)) return null;
 
   const relayRaw = typeof rec.relayUrl === 'string' ? rec.relayUrl.trim() : '';
-  const relayUrl = relayRaw ? normalizeRelayMountUrl(relayRaw) ?? '' : '';
+  const relayUrl = relayRaw ? (normalizeRelayMountUrl(relayRaw) ?? '') : '';
   let firebase: FirebasePublicConfig | undefined;
   if (rec.firebase !== undefined) {
     firebase = sanitizeFirebase(rec.firebase);
@@ -86,7 +91,9 @@ export function sanitizePublicRuntimeConfig(raw: unknown): RuntimeConfig | null 
   return out;
 }
 
-export function loadSavedPublicConfig(storage: Storage | null | undefined = safeLocalStorage()): RuntimeConfig | null {
+export function loadSavedPublicConfig(
+  storage: Storage | null | undefined = safeLocalStorage(),
+): RuntimeConfig | null {
   if (!storage) return null;
   try {
     const raw = storage.getItem(INSTANCE_STORAGE_KEY);
@@ -98,7 +105,10 @@ export function loadSavedPublicConfig(storage: Storage | null | undefined = safe
   }
 }
 
-export function savePublicConfig(cfg: RuntimeConfig, storage: Storage | null | undefined = safeLocalStorage()): void {
+export function savePublicConfig(
+  cfg: RuntimeConfig,
+  storage: Storage | null | undefined = safeLocalStorage(),
+): void {
   if (!storage) return;
   const sanitized = sanitizePublicRuntimeConfig(cfg);
   if (!sanitized) return;
@@ -109,7 +119,9 @@ export function savePublicConfig(cfg: RuntimeConfig, storage: Storage | null | u
   }
 }
 
-export function clearSavedPublicConfig(storage: Storage | null | undefined = safeLocalStorage()): void {
+export function clearSavedPublicConfig(
+  storage: Storage | null | undefined = safeLocalStorage(),
+): void {
   if (!storage) return;
   try {
     storage.removeItem(INSTANCE_STORAGE_KEY);
@@ -172,7 +184,11 @@ export function parseConfigFromUrlHash(hash: string): Partial<RuntimeConfig> | n
 
 export function scrubUrlFragment(): void {
   try {
-    if (typeof window !== 'undefined' && window.location.hash && typeof window.history?.replaceState === 'function') {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.hash &&
+      typeof window.history?.replaceState === 'function'
+    ) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
   } catch {
@@ -180,7 +196,10 @@ export function scrubUrlFragment(): void {
   }
 }
 
-export function mergeRuntimeConfigs(base: RuntimeConfig, incoming: Partial<RuntimeConfig>): RuntimeConfig {
+export function mergeRuntimeConfigs(
+  base: RuntimeConfig,
+  incoming: Partial<RuntimeConfig>,
+): RuntimeConfig {
   const supabaseUrl = incoming.supabaseUrl || base.supabaseUrl;
   const publishableKey = incoming.publishableKey || base.publishableKey;
   const relayUrl = incoming.relayUrl || base.relayUrl || deriveDefaultRelayUrl(supabaseUrl);
@@ -223,7 +242,10 @@ export function mergeRuntimeConfigs(base: RuntimeConfig, incoming: Partial<Runti
   return out;
 }
 
-export function parseGoogleServicesJson(rawText: string, existing?: FirebasePublicConfig): FirebasePublicConfig {
+export function parseGoogleServicesJson(
+  rawText: string,
+  existing?: FirebasePublicConfig,
+): FirebasePublicConfig {
   const parsed = JSON.parse(rawText) as {
     project_info?: { project_id?: string; project_number?: string };
     client?: Array<{
@@ -231,7 +253,12 @@ export function parseGoogleServicesJson(rawText: string, existing?: FirebasePubl
       api_key?: Array<{ current_key?: string }>;
     }>;
   };
-  if (!parsed || typeof parsed !== 'object' || !parsed.project_info || !Array.isArray(parsed.client)) {
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    !parsed.project_info ||
+    !Array.isArray(parsed.client)
+  ) {
     throw new Error('Invalid google-services.json structure');
   }
   const projectId = (parsed.project_info.project_id ?? existing?.projectId ?? '').trim();

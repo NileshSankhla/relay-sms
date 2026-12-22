@@ -29,7 +29,11 @@ export class ApiError extends Error {
   }
 }
 
-function invokeFetch(fetchImpl: FetchLike, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+function invokeFetch(
+  fetchImpl: FetchLike,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
   // Never invoke browser fetch as a method on a custom object (prevents Window.fetch Illegal invocation).
   return typeof globalThis.fetch === 'function' && fetchImpl === globalThis.fetch
     ? globalThis.fetch(input, init)
@@ -161,7 +165,9 @@ export async function runIntegrationDiagnostics(
       });
       if (authRes.ok) {
         authReachable = true;
-        const body = (await authRes.json().catch(() => null)) as { disable_signup?: unknown } | null;
+        const body = (await authRes.json().catch(() => null)) as {
+          disable_signup?: unknown;
+        } | null;
         if (body && typeof body.disable_signup === 'boolean') {
           emailSignupDisabled = body.disable_signup;
         }
@@ -397,7 +403,9 @@ export async function runIntegrationDiagnostics(
   };
 }
 
-export async function loadRuntimeConfig(fetchImpl: FetchLike = fetch): Promise<ServerConfigPayload | null> {
+export async function loadRuntimeConfig(
+  fetchImpl: FetchLike = fetch,
+): Promise<ServerConfigPayload | null> {
   try {
     const res = await fetchImpl('./config.json', { method: 'GET', cache: 'no-store' });
     if (!res.ok) return null;
@@ -470,7 +478,10 @@ export class RelayAdminApi {
       }
       res = await this.fetchImpl(`${cfg.supabaseUrl}/auth/v1${path}`, reqInit);
     } catch {
-      const safePath = (path.split('?')[0] ?? path).replace(/(\/factors\/)[^/]+(?=\/|$)/g, '$1{id}');
+      const safePath = (path.split('?')[0] ?? path).replace(
+        /(\/factors\/)[^/]+(?=\/|$)/g,
+        '$1{id}',
+      );
       throw new ApiError(
         `${STRINGS.errors.network} (Supabase Auth ${opts.method ?? 'GET'} /auth/v1${safePath})`,
         0,
@@ -540,7 +551,10 @@ export class RelayAdminApi {
       method: 'POST',
       body: { email: email.trim(), password },
     }).catch((err: unknown) => {
-      if (err instanceof ApiError && (err.status === 400 || err.status === 401 || err.status === 422)) {
+      if (
+        err instanceof ApiError &&
+        (err.status === 400 || err.status === 401 || err.status === 422)
+      ) {
         throw new ApiError(STRINGS.auth.invalidCredentials, err.status);
       }
       throw err;
@@ -574,7 +588,11 @@ export class RelayAdminApi {
     for (const item of items) {
       if (!item || typeof item !== 'object') continue;
       const rec = item as Record<string, unknown>;
-      if (typeof rec.id !== 'string' || typeof rec.factor_type !== 'string' || typeof rec.status !== 'string') {
+      if (
+        typeof rec.id !== 'string' ||
+        typeof rec.factor_type !== 'string' ||
+        typeof rec.status !== 'string'
+      ) {
         continue;
       }
       out.push({
@@ -597,7 +615,8 @@ export class RelayAdminApi {
       throw new ApiError(STRINGS.auth.mfaEnrollFailed, 0);
     }
     const rec = raw as Record<string, unknown>;
-    const totp = rec.totp && typeof rec.totp === 'object' ? (rec.totp as Record<string, unknown>) : null;
+    const totp =
+      rec.totp && typeof rec.totp === 'object' ? (rec.totp as Record<string, unknown>) : null;
     const factorId = typeof rec.id === 'string' ? rec.id : '';
     const secret = totp && typeof totp.secret === 'string' ? totp.secret : '';
     const uri = totp && typeof totp.uri === 'string' ? totp.uri : '';
@@ -644,7 +663,10 @@ export class RelayAdminApi {
         body: { challenge_id: challengeId, code: code.trim() },
       },
     ).catch((err: unknown) => {
-      if (err instanceof ApiError && (err.status === 400 || err.status === 401 || err.status === 422)) {
+      if (
+        err instanceof ApiError &&
+        (err.status === 400 || err.status === 401 || err.status === 422)
+      ) {
         throw new ApiError(STRINGS.auth.mfaVerifyFailed, err.status);
       }
       throw err;
@@ -763,7 +785,11 @@ export class RelayAdminApi {
     aal2Token: string,
     input: { role: DeviceRole; label: string; ttl_minutes: number },
   ): Promise<string> {
-    const data = await this.relayPost<{ invite?: unknown }>('/v2/admin/create-invite', aal2Token, input);
+    const data = await this.relayPost<{ invite?: unknown }>(
+      '/v2/admin/create-invite',
+      aal2Token,
+      input,
+    );
     const invite = typeof data?.invite === 'string' ? data.invite : '';
     if (!isValidHex64(invite)) {
       throw new ApiError(STRINGS.errors.unexpectedResponse, 0);
@@ -773,7 +799,13 @@ export class RelayAdminApi {
 
   async approveRoute(
     aal2Token: string,
-    input: { sender: string; receiver: string; nonce_hash: string; sender_fp: string; receiver_fp: string },
+    input: {
+      sender: string;
+      receiver: string;
+      nonce_hash: string;
+      sender_fp: string;
+      receiver_fp: string;
+    },
   ): Promise<void> {
     if (
       !isValidHex32(input.sender) ||

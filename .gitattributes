@@ -14,3 +14,6 @@
 *.jpg binary
 *.ttf binary
 *.otf binary
+gradle/wrapper/gradle-wrapper.jar binary
+gradle/verification-metadata.xml linguist-generated=true
+**/package-lock.json linguist-generated=true

@@ -1,0 +1,39 @@
+- name: bug
+  color: d73a4a
+  description: Something is not working
+- name: enhancement
+  color: a2eeef
+  description: Product or behavior improvement
+- name: security
+  color: b60205
+  description: Security-sensitive change or report
+- name: docs
+  color: 0075ca
+  description: Documentation change
+- name: good first issue
+  color: 7057ff
+  description: Suitable for a first contribution
+- name: help wanted
+  color: 008672
+  description: Extra contributor help is welcome
+- name: android
+  color: 1d76db
+  description: Android app or runtime
+- name: backend
+  color: fbca04
+  description: Supabase function or database
+- name: admin
+  color: 006b75
+  description: Static admin panel
+- name: protocol
+  color: 5319e7
+  description: Protocol or shared core
+- name: dependencies
+  color: 0366d6
+  description: Dependency update
+- name: breaking-change
+  color: d93f0b
+  description: User-visible or compatibility-breaking change
+- name: pinned
+  color: 1d76db
+  description: Kept open intentionally

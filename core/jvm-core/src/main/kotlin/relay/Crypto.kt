@@ -8,7 +8,7 @@ import java.nio.charset.CodingErrorAction
 
 /**
  * Cryptographic primitive boundary for Relay SMS v2.
- * Stage 4 Android supplies Lazysodium (Android); JVM tests supply Lazysodium (Java).
+ * Android supplies Lazysodium (Android); JVM tests supply Lazysodium (Java).
  */
 interface Crypto {
     fun blake2b256(input: ByteArray): ByteArray

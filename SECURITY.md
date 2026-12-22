@@ -1,26 +1,15 @@
-# Security Policy
+# Security policy
 
-> **Pre-Release Status Notice:** Relay SMS v2 is currently in pre-release testing (`NO-GO` for unattended daily use or public production trust until physical-device testing and Stage 6 adversarial review pass).
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Please report suspected vulnerabilities through a [private GitHub security advisory](https://github.com/NileshSankhla/relay-sms/security/advisories/new). Do not post exploit details, SMS content, credentials, setup links, or private keys in a public issue.
 
-**Do not open a public GitHub issue for security vulnerabilities.**
+Include the affected release or commit, the impact, and steps to reproduce with synthetic data. We will acknowledge a report within seven calendar days and aim to provide an initial assessment within fourteen days. We will share progress when remediation takes longer.
 
-Please report security issues privately using GitHub Security Advisories:
-- https://github.com/NileshSankhla/relay-sms/security/advisories/new
+## Supported versions
 
-Include as much technical detail as possible to reproduce the issue safely (affected component, threat/protocol invariant impacted, minimal synthetic proof-of-concept). **Never** attach real SMS contents, OTPs, personal phone numbers, `.jks` keystores, Supabase service-role secrets, or Firebase service-account JSON.
+The current pre-release line is supported for security reports. Older release candidates are superseded and do not receive fixes. There is no stable release yet.
 
-## Supported Versions
+## Scope
 
-| Version | Status | Notes |
-| --- | --- | --- |
-| `v0.9.x-rc` (`main`) | Active development (pre-release) | Runtime instance config, receiver & sender apps, Supabase relay, universal Admin Panel |
-| Legacy `v1` | Retired / Quarantined (`NO-GO`) | Never use or deploy any v1 schema, code, or keys |
-
-## Security Design Invariants
-
-- **End-to-end sealing:** Sender seals SMS payloads directly for the pinned receiver's X25519 key (`crypto_box_seal`) after Ed25519 signing (`relaysms/v2/msg\0`). The Supabase relay never holds decryption keys.
-- **Explicit receiver consent:** Only the receiver signs timed window grants (`<= 15` minutes each, `<= 30` minutes continuous session) using hardware-backed AndroidKeystore keys requiring `BIOMETRIC_STRONG`.
-- **Strict APK separation:** `apps/receiver` (`in.relaysms.v2.receiver`) holds zero SMS permissions or SMS components, verified automatically by `tools/check_merged_manifests.py`.
-- **Zero-secret repository:** Users self-host their own Supabase + Firebase instances and inject public instance configuration + one-time invites at first run via Admin Panel Setup QR/links.
+The Android app, protocol libraries, admin panel, Supabase function, migrations, and repository workflows are in scope. Reports about a provider account or device should describe the relevant component without including credentials, SMS text, personal addresses, or instance identifiers.

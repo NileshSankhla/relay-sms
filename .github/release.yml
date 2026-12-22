@@ -1,0 +1,31 @@
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+    authors:
+      - dependabot
+  categories:
+    - title: Security
+      labels:
+        - security
+    - title: Android
+      labels:
+        - android
+    - title: Backend
+      labels:
+        - backend
+    - title: Admin panel
+      labels:
+        - admin
+    - title: Protocol
+      labels:
+        - protocol
+    - title: Documentation
+      labels:
+        - docs
+    - title: Dependencies
+      labels:
+        - dependencies
+    - title: Other changes
+      labels:
+        - "*"

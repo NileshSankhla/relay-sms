@@ -254,7 +254,7 @@ internal object KeystoreAesGcmHelper {
 /**
  * Android Keystore-backed [KeyWrapper] with separate signing and box AES-256-GCM wrapping keys under `noBackupFilesDir`.
  *
- * Key policy (D1 Option B — strict per-use K1 biometric binding):
+ * Key policy: use strong biometric authentication for each receiver signing operation.
  * - Sender (`role == "sender"`): no user-auth or unlocked-device gating on either key (background SMS capture).
  * - Receiver (`role == "receiver"`): signing key uses `setUserAuthenticationRequired(true)`,
  *   `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)`,
@@ -360,7 +360,7 @@ class AndroidKeystoreKeyWrapper(
     }
 
     /**
-     * Step 1 of D1 Option B receiver identity wrapping: creates the AES-256-GCM Keystore wrapping key
+     * Creates the AES-256-GCM Keystore wrapping key for receiver identity protection.
      * (`0s + BIOMETRIC_STRONG`, invalidated on new biometric enrollment, unlocked-device required) and
      * initializes an `ENCRYPT_MODE` [Cipher] for `BiometricPrompt.CryptoObject`.
      */
@@ -410,7 +410,7 @@ class AndroidKeystoreKeyWrapper(
         }
     }
 
-    /** Step 2 of D1 Option B receiver identity wrapping using the `BiometricPrompt`-authenticated cipher. */
+    /** Wraps receiver identity material with the cipher authenticated by `BiometricPrompt`. */
     fun installReceiverWithCipher(
         peer: Peer,
         signingSecret: ByteArray,
@@ -649,7 +649,7 @@ class AndroidKeystoreKeyWrapper(
 
     /**
      * Returns a single-use [KeyWrapper] binding a `BiometricPrompt.CryptoObject` [authenticatedCipher]
-     * for one [useSigning] operation under D1 Option B per-use strong-biometric authentication,
+     * for one [useSigning] operation under per-use strong-biometric authentication,
      * while delegating [useBox] and [install] to `this`. Reusing it throws [SigningAuthRequiredException].
      */
     fun singleUseSigningWrapper(expectedPeer: Peer, authenticatedCipher: Cipher): KeyWrapper {

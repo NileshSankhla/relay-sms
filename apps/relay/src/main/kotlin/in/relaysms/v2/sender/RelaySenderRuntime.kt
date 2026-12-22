@@ -610,14 +610,14 @@ class RelaySenderRuntime(
                             runCatching { api.ack(metaItem.id) }
                             continue
                         }
-                        val verdict = proto.verify("window", blobBytes)
-                        if (verdict == "accept") {
+                        val verificationResult = proto.verify("window", blobBytes)
+                        if (verificationResult == "accept") {
                             windowsAccepted++
                             proto.readinessSignal(metaItem.from)?.let { ackReq ->
                                 runCatching { api.send(ackReq) }
                             }
                         }
-                        if (verdict != "storage_or_key") {
+                        if (verificationResult != "storage_or_key") {
                             runCatching { api.ack(metaItem.id) }
                         }
                     }

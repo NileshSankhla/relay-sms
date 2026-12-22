@@ -75,13 +75,13 @@ class ReceiverPipeline(
                 continue
             }
 
-            val verdict = when (meta.kind) {
+            val verificationResult = when (meta.kind) {
                 "msg" -> protocol.receiveMessage(blobBytes, sink)
                 "ack" -> protocol.verify("ack", blobBytes)
                 else -> "family"
             }
 
-            when (verdict) {
+            when (verificationResult) {
                 "accept" -> {
                     if (meta.kind == "msg") delivered++
                     else if (meta.kind == "ack") {

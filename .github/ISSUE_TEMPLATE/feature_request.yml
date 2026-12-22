@@ -1,19 +1,27 @@
 name: Feature request
-description: Suggest an improvement consistent with consent-only, receiver-gated OTP relay invariants
-labels: ["enhancement"]
+description: Suggest a change to Relay SMS.
+title: "[Feature]: "
+labels:
+  - enhancement
 body:
   - type: textarea
-    id: summary
+    id: problem
     attributes:
-      label: Summary and use case
+      label: Problem or use case
+      description: Explain what you want to accomplish.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Describe the behavior you would like.
     validations:
       required: true
   - type: checkboxes
-    id: consent_invariants
+    id: consent
     attributes:
-      label: Safety & consent alignment
+      label: Project goals
       options:
-        - label: Preserves explicit in-person pairing and receiver-signed time-limited windows
-          required: true
-        - label: Does not weaken end-to-end sealing, Keystore separation, or no-SMS isolation on receiver
+        - label: This proposal respects clear consent and the privacy of the people using it.
           required: true

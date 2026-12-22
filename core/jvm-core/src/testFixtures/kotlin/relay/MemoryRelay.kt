@@ -7,7 +7,7 @@ private fun hexField(value: String, bytes: Int): Boolean =
 private fun validToken(token: String) =
     token.length in 1..2048 && token.all { it in '!'..'~' }
 
-/** In-memory fixture relay applying Stage 2c transfer, queue cap, TTL, dedupe, and revocation rules. */
+/** In-memory fixture relay applying transfer, queue cap, TTL, dedupe, and revocation rules. */
 class MemoryRelay(private val now: () -> Long) {
     private data class Invite(val role: String, val until: Long)
     private data class Queued(val to: String, val signal: Signal, val createdAt: Long, val until: Long)
