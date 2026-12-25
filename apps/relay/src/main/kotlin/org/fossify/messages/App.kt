@@ -7,8 +7,10 @@ import android.os.Looper
 import android.provider.ContactsContract
 import `in`.relaysms.v2.ui.RelayRuntimeBootstrap
 import org.fossify.commons.FossifyApp
+import org.fossify.commons.extensions.baseConfig
 import org.fossify.commons.extensions.hasPermission
 import org.fossify.commons.helpers.PERMISSION_READ_CONTACTS
+import org.fossify.commons.helpers.SIDELOADING_FALSE
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.messages.extensions.rescheduleAllScheduledMessages
 import org.fossify.messages.helpers.MessagingCache
@@ -17,6 +19,7 @@ class App : FossifyApp() {
     override val isAppLockFeatureAvailable = true
 
     override fun onCreate() {
+        baseConfig.appSideloadingStatus = SIDELOADING_FALSE
         super.onCreate()
         if (hasPermission(PERMISSION_READ_CONTACTS)) {
             listOf(
