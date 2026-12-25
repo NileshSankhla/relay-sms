@@ -27,20 +27,20 @@ android {
 
 dependencies {
     constraints {
-        implementation("androidx.fragment:fragment:1.6.1")
+        implementation("androidx.fragment:fragment:1.9.2")
         implementation("androidx.activity:activity:1.13.0")
         implementation("androidx.savedstate:savedstate-android:1.5.0")
-        implementation("androidx.collection:collection:1.6.0")
+        implementation("androidx.collection:collection:1.7.0")
         implementation("com.google.firebase:firebase-annotations:18.0.0")
     }
     api(project(":jvm-core"))
-    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
-    api("androidx.core:core-ktx:1.18.0")
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    api("androidx.core:core-ktx:1.20.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("com.google.firebase:firebase-common:23.0.0")
     implementation("com.google.firebase:firebase-components:20.0.0")
-    implementation("com.google.android.gms:play-services-tasks:18.4.0")
-    api("net.java.dev.jna:jna:5.17.0@aar")
+    implementation("com.google.android.gms:play-services-tasks:18.4.1")
+    api("net.java.dev.jna:jna:5.19.1@aar")
     api("com.goterl:lazysodium-android:5.2.0") {
         exclude(group = "net.java.dev.jna", module = "jna")
     }
