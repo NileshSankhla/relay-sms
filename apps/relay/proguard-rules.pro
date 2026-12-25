@@ -62,3 +62,11 @@
 # org.fossify:commons Reprint references legacy API-23 FingerprintManager (removed in compileSdk 37);
 # Relay SMS runs exclusively on minSdk 34+ where BiometricPrompt / standard APIs apply.
 -dontwarn android.hardware.fingerprint.**
+
+# Keep Fossify commons base activities and configs to preserve package name checks in R8 builds
+-keep class org.fossify.commons.activities.** { *; }
+-keep class org.fossify.commons.helpers.BaseConfig { *; }
+
+
+
+

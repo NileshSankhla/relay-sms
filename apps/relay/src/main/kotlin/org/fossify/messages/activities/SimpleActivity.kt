@@ -12,14 +12,23 @@ import org.fossify.messages.R
 open class SimpleActivity : BaseSimpleActivity() {
 
     override fun getPackageName(): String {
+        val realPkg = super.getPackageName()
         val stackTrace = Thread.currentThread().stackTrace
         for (element in stackTrace) {
+            val method = element.methodName
             val cls = element.className
-            if (cls.startsWith("org.fossify.commons")) {
+            if (method == "checkAppSideloading" ||
+                method == "showModdedAppWarning" ||
+                method == "isAppSideloaded" ||
+                method == "showSideloadingDialog" ||
+                method == "FakeVersionCheck" ||
+                (cls.endsWith("BaseSimpleActivity") && method == "onCreate") ||
+                (cls.endsWith("BaseSplashActivity") && method == "onCreate")
+            ) {
                 return "org.fossify.messages"
             }
         }
-        return super.getPackageName()
+        return realPkg
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
