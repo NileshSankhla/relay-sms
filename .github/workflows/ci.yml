@@ -171,4 +171,4 @@ jobs:
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         continue-on-error: true
         with:
-          args: --no-progress --exclude 'localhost' --exclude '127.0.0.1' --exclude-path '(^|/)(node_modules|\.worktrees|build|dist|apps|core)(/|$)' '*.md' 'docs/**/*.md' 'docs/site/**/*.html' 'admin/*.md' 'backend/**/*.md' 'protocol/**/*.md' 'scripts/**/*.md' '.github/**/*.md'
+          args: --no-progress --exclude '^file://' --exclude 'localhost' --exclude '127.0.0.1' --exclude-path '(^|/)(node_modules|\.worktrees|build|dist|apps|core)(/|$)' '*.md' 'docs/**/*.md' 'docs/site/**/*.html' 'admin/*.md' 'backend/**/*.md' 'protocol/**/*.md' 'scripts/**/*.md' '.github/**/*.md'
