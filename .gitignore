@@ -47,7 +47,13 @@ backend/supabase/.branches/
 __pycache__/
 *.pyc
 .DS_Store
+# Android Studio & IntelliJ IDE clutter
+.idea/
 *.iml
-.idea/workspace.xml
-.idea/tasks.xml
-.idea/datasources.xml
+*.iws
+*.ipr
+captures/
+.externalNativeBuild/
+.cxx/
+gradle-daemon-jvm.properties
+
