@@ -8,10 +8,10 @@ java {
 }
 kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
 dependencies {
-    constraints { implementation 'com.google.errorprone:error_prone_annotations:2.48.0' }
+    constraints { implementation 'com.google.errorprone:error_prone_annotations:2.54.0' }
     implementation 'com.google.code.gson:gson:2.11.0'
     testImplementation 'com.goterl:lazysodium-java:5.2.0'
-    testImplementation 'net.java.dev.jna:jna:5.17.0'
+    testImplementation 'net.java.dev.jna:jna:5.19.1'
     testImplementation 'junit:junit:4.13.2'
     testRuntimeOnly 'org.hamcrest:hamcrest-core:1.3'
 }

@@ -1,7 +1,18 @@
 {
   "name": "relaysms-admin",
   "version": "2.0.0",
+  "description": "Zero-dependency static TypeScript control plane for Relay SMS v2.",
   "private": true,
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://nileshsankhla.github.io/relay-sms/admin/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NileshSankhla/relay-sms.git",
+    "directory": "admin"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -11,8 +22,8 @@
     "test": "node --test tests/*.test.mjs"
   },
   "devDependencies": {
-    "@typescript-eslint/eslint-plugin": "8.76.0",
-    "@typescript-eslint/parser": "8.76.0",
+    "@typescript-eslint/eslint-plugin": "8.77.0",
+    "@typescript-eslint/parser": "8.77.0",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",

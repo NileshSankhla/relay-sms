@@ -7,9 +7,15 @@
 - name: security
   color: b60205
   description: Security-sensitive change or report
+- name: accessibility
+  color: f143ab
+  description: Barrier affecting people with disabilities
+- name: documentation
+  color: 0075ca
+  description: Improvements or additions to documentation
 - name: docs
   color: 0075ca
-  description: Documentation change
+  description: Documentation, landing page, and brand assets
 - name: good first issue
   color: 7057ff
   description: Suitable for a first contribution
@@ -18,16 +24,19 @@
   description: Extra contributor help is welcome
 - name: android
   color: 1d76db
-  description: Android app or runtime
+  description: Unified Android app or runtime (apps/relay)
 - name: backend
   color: fbca04
-  description: Supabase function or database
+  description: Supabase migrations and Edge Function (backend/)
 - name: admin
   color: 006b75
-  description: Static admin panel
+  description: Static TypeScript Admin Panel (admin/)
 - name: protocol
   color: 5319e7
-  description: Protocol or shared core
+  description: Protocol spec, vectors, and shared core (core/, protocol/)
+- name: ci
+  color: c5def5
+  description: GitHub Actions CI/CD, security, and release workflows
 - name: dependencies
   color: 0366d6
   description: Dependency update
@@ -36,4 +45,7 @@
   description: User-visible or compatibility-breaking change
 - name: pinned
   color: 1d76db
-  description: Kept open intentionally
+  description: Kept open intentionally (exempt from stale)
+- name: skip-changelog
+  color: ededed
+  description: Exclude from generated release notes

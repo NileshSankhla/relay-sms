@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Relay SMS">
+  <rect width="64" height="64" rx="15" fill="#FFFFFF"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" fill="none" stroke="#C8D6D0" stroke-width="1.5"/>
+  <path fill="#0B1613" d="M20.50 12 H38.85 L35.77 19 H20.50 A3.5 3.5 0 0 0 17 22.50 V41.50 A3.5 3.5 0 0 0 20.50 45 H24.33 L21.25 52 H20.50 A10.5 10.5 0 0 1 10 41.50 V22.50 A10.5 10.5 0 0 1 20.50 12 Z"/>
+  <path fill="#0B1613" d="M43.50 52 H25.15 L28.23 45 H43.50 A3.5 3.5 0 0 0 47 41.50 V22.50 A3.5 3.5 0 0 0 43.50 19 H39.67 L42.75 12 H43.50 A10.5 10.5 0 0 1 54 22.50 V41.50 A10.5 10.5 0 0 1 43.50 52 Z"/>
+  <path fill="#0B1613" d="M35.07 21.5 L21.0 34.0 H29.57 Z"/>
+  <path fill="#0D7B5F" d="M28.93 42.5 L43.0 30.0 H34.43 Z"/>
+</svg>

@@ -37,7 +37,7 @@ test('dist/index.html enforces strict CSP meta, zero inline script/style, and ex
   assert(!/\son[a-z]+=/i.test(html), 'No inline event handlers allowed');
   assert(
     html.includes(
-      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'">`,
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'">`,
     ),
   );
   assert(html.includes('<meta name="referrer" content="no-referrer">'));

@@ -1,42 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="250" viewBox="0 0 960 250" role="img" aria-labelledby="title desc">
-  <title id="title">Relay SMS message flow</title>
-  <desc id="desc">A sender phone seals an SMS. A self-hosted relay queues the encrypted message and sends a generic push wake-up through Firebase Cloud Messaging. The receiver phone fetches and decrypts the message.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="236" viewBox="0 0 960 236" role="img" aria-labelledby="title desc">
+  <title id="title">Relay SMS zero-knowledge message flow</title>
+  <desc id="desc">A sender phone seals an SMS locally with end-to-end encryption. A self-hosted Supabase relay queues the ciphertext and triggers a generic wake-up push via Firebase Cloud Messaging. The paired receiver phone fetches and decrypts the message during a receiver-approved window.</desc>
   <defs>
-    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
-      <path d="M0 0 10 5 0 10z" fill="#3f6b78"/>
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto">
+      <path d="M0 0.8 7.5 4.5 0 8.2" fill="none" stroke="#70D9BA" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
     <style>
-      .box { fill: #f1f8f7; stroke: #2b6a65; stroke-width: 2; rx: 16 }
-      .title { font: 600 17px system-ui, sans-serif; fill: #122a35 }
-      .detail { font: 13px system-ui, sans-serif; fill: #3e5962 }
-      .arrow { stroke: #3f6b78; stroke-width: 2.5; marker-end: url(#arrow) }
+      .frame { fill: #07100D; stroke: #20312C; stroke-width: 1.5; }
+      .grid-line { stroke: #12201C; stroke-width: 1; }
+      .node { fill: #101917; stroke: #2A3F39; stroke-width: 1.4; }
+      .node-accent { fill: #11201C; stroke: #4EA88F; stroke-width: 1.5; }
+      .step { font: 600 10px 'JetBrains Mono', ui-monospace, monospace; fill: #70D9BA; letter-spacing: 0.9px; }
+      .heading { font: 700 15px 'Red Hat Display', 'Liberation Sans', system-ui, sans-serif; fill: #E3ECE8; }
+      .detail { font: 400 12px 'Commissioner', 'Liberation Sans', system-ui, sans-serif; fill: #90A69F; }
+      .detail-accent { font: 600 11px 'JetBrains Mono', ui-monospace, monospace; fill: #70D9BA; }
+      .wire { stroke: #70D9BA; stroke-width: 1.75; marker-end: url(#arrow); }
+      .cap { font: 500 10.5px 'JetBrains Mono', ui-monospace, monospace; fill: #698079; letter-spacing: 0.6px; }
     </style>
   </defs>
-  <rect width="960" height="250" rx="22" fill="#fbfdfd"/>
+  <rect class="frame" x="0.75" y="0.75" width="958.5" height="234.5" rx="18"/>
   <g>
-    <rect class="box" x="20" y="67" width="150" height="108"/>
-    <text class="title" x="95" y="105" text-anchor="middle">Sender phone</text>
-    <text class="detail" x="95" y="132" text-anchor="middle">New SMS</text>
-    <text class="detail" x="95" y="151" text-anchor="middle">consent enabled</text>
-    <rect class="box" x="210" y="67" width="150" height="108"/>
-    <text class="title" x="285" y="105" text-anchor="middle">Sealed message</text>
-    <text class="detail" x="285" y="132" text-anchor="middle">Encrypted on device</text>
-    <text class="detail" x="285" y="151" text-anchor="middle">relay cannot read</text>
-    <rect class="box" x="400" y="67" width="150" height="108"/>
-    <text class="title" x="475" y="105" text-anchor="middle">Self-hosted relay</text>
-    <text class="detail" x="475" y="132" text-anchor="middle">Encrypted queue</text>
-    <text class="detail" x="475" y="151" text-anchor="middle">route controls</text>
-    <rect class="box" x="590" y="67" width="150" height="108"/>
-    <text class="title" x="665" y="105" text-anchor="middle">Push wake-up</text>
-    <text class="detail" x="665" y="132" text-anchor="middle">Firebase Cloud</text>
-    <text class="detail" x="665" y="151" text-anchor="middle">Messaging</text>
-    <rect class="box" x="780" y="67" width="160" height="108"/>
-    <text class="title" x="860" y="105" text-anchor="middle">Receiver phone</text>
-    <text class="detail" x="860" y="132" text-anchor="middle">Fetches and decrypts</text>
-    <text class="detail" x="860" y="151" text-anchor="middle">during an open window</text>
+    <line class="grid-line" x1="192" y1="1" x2="192" y2="235"/>
+    <line class="grid-line" x1="384" y1="1" x2="384" y2="235"/>
+    <line class="grid-line" x1="576" y1="1" x2="576" y2="235"/>
+    <line class="grid-line" x1="768" y1="1" x2="768" y2="235"/>
   </g>
-  <path class="arrow" d="M171 121h32"/>
-  <path class="arrow" d="M361 121h32"/>
-  <path class="arrow" d="M551 121h32"/>
-  <path class="arrow" d="M741 121h32"/>
+  <text class="cap" x="28" y="34">RELAY SMS · ZERO-KNOWLEDGE ENCRYPTED HANDOFF</text>
+  <text class="cap" x="932" y="34" text-anchor="end">CONSENT-FIRST PROTOCOL</text>
+
+  <!-- Node 1: Sender -->
+  <rect class="node" x="24" y="60" width="154" height="122" rx="10"/>
+  <text class="step" x="40" y="84">01 · SENDER</text>
+  <text class="heading" x="40" y="110">Sender Phone</text>
+  <text class="detail" x="40" y="134">Captures new SMS</text>
+  <text class="detail" x="40" y="152">while consent is on</text>
+  <text class="detail-accent" x="40" y="170">ANDROID 14+</text>
+
+  <!-- Node 2: Seal -->
+  <rect class="node-accent" x="214" y="60" width="154" height="122" rx="10"/>
+  <text class="step" x="230" y="84">02 · SEAL</text>
+  <text class="heading" x="230" y="110">Sealed Payload</text>
+  <text class="detail" x="230" y="134">Encrypted on device</text>
+  <text class="detail" x="230" y="152">before leaving phone</text>
+  <text class="detail-accent" x="230" y="170">E2EE BLOB</text>
+
+  <!-- Node 3: Relay -->
+  <rect class="node" x="404" y="60" width="154" height="122" rx="10"/>
+  <text class="step" x="420" y="84">03 · RELAY</text>
+  <text class="heading" x="420" y="110">Self-Hosted Edge</text>
+  <text class="detail" x="420" y="134">Blind ciphertext queue</text>
+  <text class="detail" x="420" y="152">&amp; signed route policy</text>
+  <text class="detail-accent" x="420" y="170">SUPABASE</text>
+
+  <!-- Node 4: Wake -->
+  <rect class="node" x="594" y="60" width="154" height="122" rx="10"/>
+  <text class="step" x="610" y="84">04 · WAKE</text>
+  <text class="heading" x="610" y="110">Push Signal</text>
+  <text class="detail" x="610" y="134">Generic wake-up ping</text>
+  <text class="detail" x="610" y="152">with zero SMS content</text>
+  <text class="detail-accent" x="610" y="170">FCM V1</text>
+
+  <!-- Node 5: Receiver -->
+  <rect class="node-accent" x="784" y="60" width="152" height="122" rx="10"/>
+  <text class="step" x="800" y="84">05 · RECEIVER</text>
+  <text class="heading" x="800" y="110">Receiver Phone</text>
+  <text class="detail" x="800" y="134">Fetches &amp; decrypts</text>
+  <text class="detail" x="800" y="152">in an open window</text>
+  <text class="detail-accent" x="800" y="170">BIOMETRIC GATE</text>
+
+  <!-- Connectors -->
+  <line class="wire" x1="178" y1="121" x2="210" y2="121"/>
+  <line class="wire" x1="368" y1="121" x2="400" y2="121"/>
+  <line class="wire" x1="558" y1="121" x2="590" y2="121"/>
+  <line class="wire" x1="748" y1="121" x2="780" y2="121"/>
+
+  <text class="cap" x="28" y="210">TRUST BOUNDARY: THE RELAY AND PUSH PROVIDERS NEVER SEE PLAINTEXT SMS CONTENT OR DECRYPTION KEYS</text>
 </svg>

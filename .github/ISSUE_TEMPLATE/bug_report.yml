@@ -7,34 +7,35 @@ body:
   - type: input
     id: version
     attributes:
-      label: App version
-      description: Include the release tag or commit.
-      placeholder: 0.10.0-rc.1
+      label: App or admin version
+      description: Include the release tag or commit SHA.
+      placeholder: 0.10.0-rc.2
     validations:
       required: true
   - type: input
-    id: phone
+    id: environment
     attributes:
-      label: Phone model
-      placeholder: Manufacturer and model
+      label: Device / Browser
+      description: Phone model for Android issues, or OS and browser for Admin Panel issues.
+      placeholder: e.g. Pixel 8 Pro / Firefox 135
     validations:
       required: true
   - type: input
     id: android
     attributes:
-      label: Android version
-      placeholder: Android version and security patch if relevant
-    validations:
-      required: true
+      label: Android version (if applicable)
+      placeholder: Android 15 (security patch date if relevant)
   - type: dropdown
     id: role
     attributes:
-      label: Phone role
+      label: Component / role
       options:
-        - Sender
-        - Receiver
-        - Both
+        - Unified app (Sender)
+        - Unified app (Receiver)
+        - Unified app (Sender + Receiver)
         - Admin panel
+        - Backend (Supabase)
+        - Documentation / Setup scripts
     validations:
       required: true
   - type: textarea
@@ -50,6 +51,11 @@ body:
       label: Expected and actual behavior
     validations:
       required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs or error details (optional)
+      description: Never include SMS text, phone numbers, keys, tokens, setup links, or project refs.
   - type: checkboxes
     id: redacted
     attributes:

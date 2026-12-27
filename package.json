@@ -1,7 +1,20 @@
 {
-  "name": "relay-access-review",
-  "version": "0.1.0",
+  "name": "relay-sms",
+  "version": "0.10.0-rc.2",
+  "description": "Consent-first, self-hosted, end-to-end encrypted SMS relay for Android (backend, tests, and tooling).",
   "private": true,
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://nileshsankhla.github.io/relay-sms/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NileshSankhla/relay-sms.git"
+  },
+  "bugs": {
+    "url": "https://github.com/NileshSankhla/relay-sms/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "type": "module",
   "scripts": {
     "test": "node --test backend/tests/*.test.mjs"
@@ -13,5 +26,8 @@
   "devDependencies": {
     "@electric-sql/pglite": "0.6.4",
     "markdownlint-cli2": "0.25.0"
+  },
+  "overrides": {
+    "katex": "0.19.3"
   }
 }

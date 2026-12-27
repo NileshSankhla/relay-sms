@@ -3,20 +3,30 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#07100D">
     <meta name="description" content="Consent-first, self-hosted, end-to-end encrypted SMS relay for Android.">
     <title>Relay SMS</title>
+    <link rel="icon" type="image/svg+xml" href="docs/assets/relay-mark.svg">
     <link rel="stylesheet" href="site.css">
   </head>
   <body>
     <main class="landing">
-      <img class="wordmark" src="docs/assets/relay-wordmark.svg" alt="Relay SMS">
-      <p class="pitch">Consent-first, self-hosted, end-to-end encrypted SMS relay for Android. Share verification codes with family during short, explicitly opened windows.</p>
-      <nav aria-label="Project links">
-        <a class="button primary" href="https://github.com/NileshSankhla/relay-sms/releases">Releases</a>
-        <a class="button" href="docs/">Documentation</a>
-        <a class="button" href="admin/">Admin panel</a>
-      </nav>
-      <p class="status">Pre-release: core protocol and backend checks run in CI. Testing across physical phones is ongoing.</p>
+      <div class="surface">
+        <img class="wordmark" src="docs/assets/relay-wordmark.svg" alt="Relay SMS — Consent-first, zero-knowledge" width="620" height="148">
+        <h1 class="headline">Consent-first, self-hosted SMS relay for Android.</h1>
+        <p class="pitch">Share verification codes with family during explicitly opened, receiver-approved windows. End-to-end encrypted on device, hosted inside your own Supabase project.</p>
+        <nav class="cta-row" aria-label="Project links">
+          <a class="button primary" href="admin/">Open Admin Panel</a>
+          <a class="button" href="docs/">Documentation</a>
+          <a class="button" href="https://github.com/NileshSankhla/relay-sms/releases">Releases</a>
+        </nav>
+        <div class="invariants" aria-label="Security properties">
+          <span>Zero-knowledge relay</span>
+          <span>Receiver-signed consent</span>
+          <span>Memory-only admin console</span>
+        </div>
+        <p class="status">Pre-release: core protocol and backend checks run in CI. Physical multi-device validation is ongoing.</p>
+      </div>
     </main>
   </body>
 </html>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 148" width="620" height="148" role="img" aria-labelledby="relay-wm-title relay-wm-desc">
+  <title id="relay-wm-title">Relay SMS</title>
+  <desc id="relay-wm-desc">Two interlocked message brackets split across a diagonal relay channel with a sea-jade consent pulse, followed by the Relay SMS wordmark.</desc>
+  <rect width="620" height="148" rx="24" fill="#F4F7F5"/>
+  <rect x="0.75" y="0.75" width="618.5" height="146.5" rx="23.25" fill="none" stroke="#CFDAD5" stroke-width="1.5"/>
+  <g transform="translate(36, 28) scale(1.4375)">
+    <rect width="64" height="64" rx="15" fill="#0B1412"/>
+    <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" fill="none" stroke="#1F312C" stroke-width="1.25"/>
+    <path fill="#E6EFEC" d="M20.50 12 H38.85 L35.77 19 H20.50 A3.5 3.5 0 0 0 17 22.50 V41.50 A3.5 3.5 0 0 0 20.50 45 H24.33 L21.25 52 H20.50 A10.5 10.5 0 0 1 10 41.50 V22.50 A10.5 10.5 0 0 1 20.50 12 Z"/>
+    <path fill="#E6EFEC" d="M43.50 52 H25.15 L28.23 45 H43.50 A3.5 3.5 0 0 0 47 41.50 V22.50 A3.5 3.5 0 0 0 43.50 19 H39.67 L42.75 12 H43.50 A10.5 10.5 0 0 1 54 22.50 V41.50 A10.5 10.5 0 0 1 43.50 52 Z"/>
+    <path fill="#E6EFEC" d="M35.07 21.5 L21.0 34.0 H29.57 Z"/>
+    <path fill="#70D9BA" d="M28.93 42.5 L43.0 30.0 H34.43 Z"/>
+  </g>
+  <text x="156" y="88" font-family="'Red Hat Display', 'Liberation Sans', system-ui, -apple-system, sans-serif" font-size="60" letter-spacing="-1.8">
+    <tspan fill="#0B1613" font-weight="700">Relay</tspan><tspan fill="#0D7B5F" font-weight="500"> SMS</tspan>
+  </text>
+  <text x="158" y="116" font-family="'Commissioner', 'Liberation Sans', system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="600" letter-spacing="1.9" fill="#4B635B">CONSENT-FIRST · ZERO-KNOWLEDGE</text>
+</svg>

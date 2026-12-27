@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 
 const adminDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const srcDir = path.join(adminDir, 'src');
+const assetsDir = path.join(adminDir, 'assets');
 const distDir = path.join(adminDir, 'dist');
 
 export const CSP_META_CONTENT =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'";
 
 function sriSha384(buf) {
   return 'sha384-' + createHash('sha384').update(buf).digest('base64');
@@ -20,6 +21,7 @@ function sriSha384(buf) {
 export async function buildAdminDist() {
   await rm(distDir, { recursive: true, force: true });
   await mkdir(distDir, { recursive: true });
+  await cp(assetsDir, distDir, { recursive: true });
 
   const jsOut = path.join(distDir, 'app.js');
   const cssOut = path.join(distDir, 'app.css');
@@ -41,6 +43,7 @@ export async function buildAdminDist() {
     entryPoints: [path.join(srcDir, 'styles.css')],
     outfile: cssOut,
     bundle: true,
+    external: ['./fonts/*.woff2', './*.svg'],
     minify: false,
     sourcemap: false,
     logLevel: 'silent',
@@ -52,13 +55,18 @@ export async function buildAdminDist() {
 
   const html = [
     '<!doctype html>',
-    '<html lang="en">',
+    '<html lang="en" data-theme="dark">',
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     '<meta name="referrer" content="no-referrer">',
+    '<meta name="theme-color" content="#07100D">',
     `<meta http-equiv="Content-Security-Policy" content="${CSP_META_CONTENT}">`,
     '<title>Relay SMS v2 Admin</title>',
+    '<link rel="icon" type="image/svg+xml" href="./favicon.svg">',
+    '<link rel="preload" as="font" type="font/woff2" href="./fonts/red-hat-display-latin.woff2" crossorigin="anonymous">',
+    '<link rel="preload" as="font" type="font/woff2" href="./fonts/commissioner-latin.woff2" crossorigin="anonymous">',
+    '<link rel="preload" as="font" type="font/woff2" href="./fonts/jetbrains-mono-latin.woff2" crossorigin="anonymous">',
     `<link rel="stylesheet" href="./app.css" integrity="${cssSri}" crossorigin="anonymous">`,
     '</head>',
     '<body>',

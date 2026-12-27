@@ -25,7 +25,7 @@ export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 4173;
 
 export const SERVER_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://*.supabase.co; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://*.supabase.co; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
 export const SECURITY_HEADERS = Object.freeze({
   'Content-Security-Policy': SERVER_CSP,
@@ -42,6 +42,33 @@ const STATIC_ROUTES = new Map([
   ['/index.html', { file: 'index.html', contentType: 'text/html; charset=utf-8' }],
   ['/app.js', { file: 'app.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/app.css', { file: 'app.css', contentType: 'text/css; charset=utf-8' }],
+  ['/favicon.svg', { file: 'favicon.svg', contentType: 'image/svg+xml' }],
+  ['/relay-mark.svg', { file: 'relay-mark.svg', contentType: 'image/svg+xml' }],
+  ['/relay-mark-light.svg', { file: 'relay-mark-light.svg', contentType: 'image/svg+xml' }],
+  [
+    '/fonts/red-hat-display-latin.woff2',
+    { file: 'fonts/red-hat-display-latin.woff2', contentType: 'font/woff2' },
+  ],
+  [
+    '/fonts/red-hat-display-latin-ext.woff2',
+    { file: 'fonts/red-hat-display-latin-ext.woff2', contentType: 'font/woff2' },
+  ],
+  [
+    '/fonts/commissioner-latin.woff2',
+    { file: 'fonts/commissioner-latin.woff2', contentType: 'font/woff2' },
+  ],
+  [
+    '/fonts/commissioner-latin-ext.woff2',
+    { file: 'fonts/commissioner-latin-ext.woff2', contentType: 'font/woff2' },
+  ],
+  [
+    '/fonts/jetbrains-mono-latin.woff2',
+    { file: 'fonts/jetbrains-mono-latin.woff2', contentType: 'font/woff2' },
+  ],
+  [
+    '/fonts/jetbrains-mono-latin-ext.woff2',
+    { file: 'fonts/jetbrains-mono-latin-ext.woff2', contentType: 'font/woff2' },
+  ],
 ]);
 
 export function parseStartArgs(argv) {
