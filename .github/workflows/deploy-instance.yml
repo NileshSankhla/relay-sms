@@ -124,10 +124,11 @@ jobs:
           fi
           supabase functions deploy relay --workdir backend --remote="$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api --yes
           python3 - <<'PY'
-          import json, os, urllib.request
+          import json, os, re, urllib.request
           ref = os.environ["SUPABASE_PROJECT_REF"].strip()
           tok = os.environ["SUPABASE_ACCESS_TOKEN"].strip()
           email = os.environ["ADMIN_EMAIL_INPUT"].strip().lower()
+          assert re.fullmatch(r"[^@\s'\"\\]+@[^@\s'\"\\]+\.[^@\s'\"\\]+", email), "Invalid admin_email format"
           safe_lit = "'" + email.replace("'", "''") + "'"
           sql = (
               "WITH target AS (SELECT id FROM auth.users WHERE lower(email) = " + safe_lit + " LIMIT 1), "

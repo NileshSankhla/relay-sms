@@ -12,6 +12,8 @@ export interface ConfirmDialogOptions {
   details?: ReadonlyArray<{ label: string; value: string; mono?: boolean }>;
 }
 
+let nextModalId = 0;
+
 /**
  * Accessible native <dialog> confirmation modal that replaces browser window.confirm().
  * Falls back cleanly to window.confirm() only if <dialog>.showModal is unavailable (e.g. non-browser test env).
@@ -27,8 +29,9 @@ export function showConfirmDialog(opts: ConfirmDialogOptions): Promise<boolean> 
     const dialog = document.createElement('dialog');
     dialog.className = `modal-dialog modal-${opts.tone}`;
 
-    const titleId = `modal-title-${Math.random().toString(36).slice(2, 9)}`;
-    const descId = `modal-desc-${Math.random().toString(36).slice(2, 9)}`;
+    const modalSeq = ++nextModalId;
+    const titleId = `modal-title-${modalSeq}`;
+    const descId = `modal-desc-${modalSeq}`;
     dialog.setAttribute('aria-labelledby', titleId);
     dialog.setAttribute('aria-describedby', descId);
 

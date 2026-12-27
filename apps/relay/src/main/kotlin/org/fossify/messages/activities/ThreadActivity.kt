@@ -169,6 +169,7 @@ import org.fossify.messages.helpers.PICK_PHOTO_INTENT
 import org.fossify.messages.helpers.PICK_SAVE_DIR_INTENT
 import org.fossify.messages.helpers.PICK_SAVE_FILE_INTENT
 import org.fossify.messages.helpers.PICK_VIDEO_INTENT
+import org.fossify.messages.helpers.isSafeContentUri
 import org.fossify.messages.helpers.SEARCHED_MESSAGE_ID
 import org.fossify.messages.helpers.THREAD_ATTACHMENT_URI
 import org.fossify.messages.helpers.THREAD_ATTACHMENT_URIS
@@ -416,6 +417,10 @@ class ThreadActivity : SimpleActivity() {
         if (requestCode == CAPTURE_PHOTO_INTENT && capturedImageUri != null) {
             addAttachment(capturedImageUri!!)
         } else if (data != null) {
+            if (!isSafeContentUri(data, allowOwnProvider = false)) {
+                toast(org.fossify.commons.R.string.unknown_error_occurred)
+                return
+            }
             when (requestCode) {
                 CAPTURE_VIDEO_INTENT,
                 PICK_DOCUMENT_INTENT,
@@ -1536,10 +1541,14 @@ class ThreadActivity : SimpleActivity() {
     }
 
     private fun saveAttachments(resultData: Intent) {
-        applicationContext.contentResolver.takePersistableUriPermission(
-            resultData.data!!, FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE_URI_PERMISSION
-        )
         val destinationUri = resultData.data ?: return
+        if (!isSafeContentUri(destinationUri, allowOwnProvider = false)) {
+            toast(org.fossify.commons.R.string.unknown_error_occurred)
+            return
+        }
+        applicationContext.contentResolver.takePersistableUriPermission(
+            destinationUri, FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE_URI_PERMISSION
+        )
         ensureBackgroundThread {
             try {
                 if (DocumentsContract.isTreeUri(destinationUri)) {
@@ -1551,10 +1560,13 @@ class ThreadActivity : SimpleActivity() {
                             attachment.filename.takeIf { it.isNotBlank() }
                                 ?: attachment.uriString.getFilenameFromPath()
                         ) ?: return@forEach
+                        if (!isSafeContentUri(documentFile.uri, allowOwnProvider = false)) {
+                            return@forEach
+                        }
                         copyToUri(src = attachment.getUri(), dst = documentFile.uri)
                     }
                 } else {
-                    copyToUri(pendingAttachmentsToSave!!.first().getUri(), resultData.data!!)
+                    copyToUri(pendingAttachmentsToSave!!.first().getUri(), destinationUri)
                 }
 
                 toast(org.fossify.commons.R.string.file_saved)
