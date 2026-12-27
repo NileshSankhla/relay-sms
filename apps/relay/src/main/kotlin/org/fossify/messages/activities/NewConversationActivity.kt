@@ -46,6 +46,7 @@ import org.fossify.messages.helpers.THREAD_ID
 import org.fossify.messages.helpers.THREAD_NUMBER
 import org.fossify.messages.helpers.THREAD_TEXT
 import org.fossify.messages.helpers.THREAD_TITLE
+import org.fossify.messages.helpers.isSafeContentUri
 import org.fossify.messages.messaging.isShortCodeWithLetters
 import java.net.URLDecoder
 import java.util.Locale
@@ -277,13 +278,19 @@ class NewConversationActivity : SimpleActivity() {
 
             if (intent.action == Intent.ACTION_SEND && intent.extras?.containsKey(Intent.EXTRA_STREAM) == true) {
                 val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-                putExtra(THREAD_ATTACHMENT_URI, uri?.toString())
+                if (uri != null && isSafeContentUri(uri, allowOwnProvider = false)) {
+                    putExtra(THREAD_ATTACHMENT_URI, uri.toString())
+                }
             } else if (intent.action == Intent.ACTION_SEND_MULTIPLE && intent.extras?.containsKey(
                     Intent.EXTRA_STREAM
                 ) == true
             ) {
                 val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-                putExtra(THREAD_ATTACHMENT_URIS, uris)
+                    ?.filter { isSafeContentUri(it, allowOwnProvider = false) }
+                    ?.let { ArrayList(it) }
+                if (!uris.isNullOrEmpty()) {
+                    putExtra(THREAD_ATTACHMENT_URIS, uris)
+                }
             }
 
             startActivity(this)

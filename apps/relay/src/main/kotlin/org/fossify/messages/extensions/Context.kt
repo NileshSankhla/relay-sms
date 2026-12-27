@@ -54,6 +54,7 @@ import org.fossify.messages.databases.MessagesDatabase
 import org.fossify.messages.helpers.AttachmentUtils.parseAttachmentNames
 import org.fossify.messages.helpers.Config
 import org.fossify.messages.helpers.FILE_SIZE_NONE
+import org.fossify.messages.helpers.isSafeContentUri
 import org.fossify.messages.helpers.MAX_MESSAGE_LENGTH
 import org.fossify.messages.helpers.MESSAGES_LIMIT
 import org.fossify.messages.helpers.MessagingCache
@@ -1200,9 +1201,20 @@ fun Context.updateLastConversationMessage(threadIds: Iterable<Long>) {
 }
 
 fun Context.getFileSizeFromUri(uri: Uri): Long {
+    val path = uri.path.orEmpty()
+    if (
+        uri.scheme != ContentResolver.SCHEME_CONTENT ||
+        path.contains("..") ||
+        !isSafeContentUri(uri, allowOwnProvider = true)
+    ) {
+        return FILE_SIZE_NONE
+    }
+
     val assetFileDescriptor = try {
         contentResolver.openAssetFileDescriptor(uri, "r")
     } catch (_: FileNotFoundException) {
+        null
+    } catch (_: SecurityException) {
         null
     }
 
@@ -1367,6 +1379,23 @@ fun Context.shouldUnarchive(): Boolean {
 }
 
 fun Context.copyToUri(src: Uri, dst: Uri) {
+    val srcPath = src.path.orEmpty()
+    val dstPath = dst.path.orEmpty()
+    if (
+        src.scheme != ContentResolver.SCHEME_CONTENT ||
+        srcPath.contains("..") ||
+        !isSafeContentUri(src, allowOwnProvider = true)
+    ) {
+        throw SecurityException("Refusing to read from untrusted source URI")
+    }
+    if (
+        dst.scheme != ContentResolver.SCHEME_CONTENT ||
+        dstPath.contains("..") ||
+        !isSafeContentUri(dst, allowOwnProvider = false)
+    ) {
+        throw SecurityException("Refusing to write to untrusted destination URI")
+    }
+
     contentResolver.openInputStream(src)?.use { input ->
         contentResolver.openOutputStream(dst, "rwt")?.use { out ->
             input.copyTo(out)

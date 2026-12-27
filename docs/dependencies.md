@@ -8,7 +8,7 @@ Dependency versions are declared in Gradle build files and npm manifests. Gradle
 - Lazysodium and libsodium provide the public-key cryptographic operations used by the protocol.
 - AndroidX, Kotlin, Room, and WorkManager support the Android app and background work.
 - Firebase Cloud Messaging provides generic device wake-ups.
-- TypeScript, esbuild, and the small admin runtime dependencies build and test the static admin panel.
+- TypeScript, esbuild, and pinned dev-only tools build and test the static admin panel, which ships with zero runtime dependencies.
 - PGlite and PostgreSQL support backend migration and relay tests.
 
 Review the dependency manifests and the generated release SBOM for exact versions and transitive packages. Follow each upstream project's license and security advisories.

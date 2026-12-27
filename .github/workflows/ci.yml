@@ -152,6 +152,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.25.x'
+          cache: false
       - name: Install actionlint
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
@@ -170,4 +171,4 @@ jobs:
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         continue-on-error: true
         with:
-          args: --no-progress --exclude 'localhost' --exclude '127.0.0.1' '**/*.md' '**/*.html'
+          args: --no-progress --exclude 'localhost' --exclude '127.0.0.1' --exclude-path '(^|/)(node_modules|\.worktrees|build|dist|apps|core)(/|$)' '*.md' 'docs/**/*.md' 'docs/site/**/*.html' 'admin/*.md' 'backend/**/*.md' 'protocol/**/*.md' 'scripts/**/*.md' '.github/**/*.md'
