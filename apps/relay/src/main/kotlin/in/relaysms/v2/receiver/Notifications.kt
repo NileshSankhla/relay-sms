@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import `in`.relaysms.v2.config.AndroidRoleStore
 import `in`.relaysms.v2.ui.RelaySectionActivity
 import org.fossify.messages.R
+import relay.RelayedMessageItem
 
 object Notifications {
     const val CHANNEL_WINDOW = "relaysms_consent_window"
@@ -21,8 +22,10 @@ object Notifications {
     const val NOTIF_ID_CODE = 2002
 
     const val EXTRA_OPEN_TAB = "extra_open_tab"
+    const val EXTRA_CODE_TEXT = "extra_code_text"
     const val TAB_FEED = "feed"
     const val ACTION_CLOSE_ALL_WINDOWS = "in.relaysms.v2.receiver.ACTION_CLOSE_ALL_WINDOWS"
+    const val ACTION_COPY_CODE = "in.relaysms.v2.receiver.ACTION_COPY_CODE"
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -41,7 +44,7 @@ object Notifications {
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = context.getString(R.string.channel_code_desc)
-            lockscreenVisibility = Notification.VISIBILITY_SECRET
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setShowBadge(true)
         }
         nm.createNotificationChannel(windowChannel)
@@ -95,8 +98,12 @@ object Notifications {
             .build()
     }
 
-    /** Generic alert carrying ZERO message content, sender label, or address; hidden from lock screen. */
-    fun postGenericCodeNotification(context: Context, timeoutAfterMs: Long? = null) {
+    /** Display full relayed SMS message content, sender label, and copy action directly in notifications. */
+    fun postGenericCodeNotification(
+        context: Context,
+        item: RelayedMessageItem? = null,
+        timeoutAfterMs: Long? = null
+    ) {
         if (!AndroidRoleStore(context).mode().includesReceiver()) return
         if (timeoutAfterMs != null && timeoutAfterMs <= 0L) {
             cancelCodeNotification(context)
@@ -108,6 +115,17 @@ object Notifications {
             return
         }
         ensureChannels(context)
+
+        val senderLabel = item?.senderLabel?.takeIf { it.isNotBlank() }
+            ?: item?.addressText?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.notif_code_title)
+
+        val code = item?.extractedCode?.takeIf { it.isNotBlank() }
+        val title = if (code != null) "$code • $senderLabel" else senderLabel
+        val body = item?.bodyText?.takeIf { it.isNotBlank() }
+            ?: code
+            ?: context.getString(R.string.notif_code_body)
+
         val launchIntent = Intent(context, RelaySectionActivity::class.java).apply {
             putExtra(EXTRA_OPEN_TAB, TAB_FEED)
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -118,19 +136,39 @@ object Notifications {
             launchIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+
+        val notificationId = item?.messageId?.hashCode() ?: NOTIF_ID_CODE
+
         val builder = NotificationCompat.Builder(context, CHANNEL_CODE)
             .setSmallIcon(R.drawable.ic_relay_notification)
-            .setContentTitle(context.getString(R.string.notif_code_title))
-            .setContentText(context.getString(R.string.notif_code_body))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setDefaults(Notification.DEFAULT_ALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(pi)
+
+        if (code != null) {
+            val copyIntent = Intent(context, CopyCodeReceiver::class.java).apply {
+                action = ACTION_COPY_CODE
+                putExtra(EXTRA_CODE_TEXT, code)
+            }
+            val copyPi = PendingIntent.getBroadcast(
+                context,
+                notificationId,
+                copyIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            builder.addAction(0, "Copy Code ($code)", copyPi)
+        }
+
         if (timeoutAfterMs != null) {
             builder.setTimeoutAfter(timeoutAfterMs)
         }
-        context.getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID_CODE, builder.build())
+        context.getSystemService(NotificationManager::class.java)?.notify(notificationId, builder.build())
     }
 
     fun cancelCodeNotification(context: Context) {

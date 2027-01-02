@@ -863,7 +863,7 @@ class RelaySectionActivity : SimpleActivity() {
                 if (outcome.deliveredOtp) {
                     val newest = receiverRuntime.currentFeed().firstOrNull()
                     val ttl = newest?.let { maxOf(1_000L, it.expiresAtMs - System.currentTimeMillis()) }
-                    Notifications.postGenericCodeNotification(applicationContext, ttl)
+                    Notifications.postGenericCodeNotification(applicationContext, newest, ttl)
                 }
                 refreshReceiverSection()
                 syncTickerState()

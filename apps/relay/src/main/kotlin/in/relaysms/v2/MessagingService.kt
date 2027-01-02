@@ -72,7 +72,7 @@ class MessagingService : FirebaseMessagingService() {
         if (outcome.deliveredOtp) {
             val newest = runtime.currentFeed().firstOrNull()
             val ttl = newest?.let { maxOf(1_000L, it.expiresAtMs - System.currentTimeMillis()) }
-            Notifications.postGenericCodeNotification(applicationContext, ttl)
+            Notifications.postGenericCodeNotification(applicationContext, newest, ttl)
         } else {
             runtime.feedModel().pruneExpired()
         }

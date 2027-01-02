@@ -305,6 +305,11 @@
             android:exported="false" />
 
         <receiver
+            android:name="in.relaysms.v2.receiver.CopyCodeReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".receivers.ScheduledMessageReceiver"
             android:exported="false" />
 
