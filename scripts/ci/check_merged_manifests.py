@@ -124,8 +124,10 @@ ALLOWED_RECEIVERS = {
     "org.fossify.messages.receivers.MarkAsReadReceiver",
     "org.fossify.messages.receivers.DirectReplyReceiver",
     "org.fossify.messages.receivers.DeleteSmsReceiver",
+    "in.relaysms.v2.receiver.CopyCodeReceiver",
     "org.fossify.messages.receivers.ScheduledMessageReceiver",
     "org.fossify.messages.receivers.RescheduleAlarmsReceiver",
+
     "org.fossify.commons.receivers.FossifyBroadcastReceiver",
     "com.google.firebase.iid.FirebaseInstanceIdReceiver",
     "androidx.work.impl.utils.ForceStopRunnable$BroadcastReceiver",
@@ -360,6 +362,7 @@ def _valid_sample_manifest() -> str:
             <receiver android:name="org.fossify.messages.receivers.MmsSentReceiver" android:exported="false" />
             <receiver android:name="org.fossify.messages.receivers.SmsStatusSentReceiver" />
             <receiver android:name="org.fossify.messages.receivers.SmsStatusDeliveredReceiver" />
+            <receiver android:name="in.relaysms.v2.receiver.CopyCodeReceiver" android:exported="false" />
             <provider android:name="androidx.core.content.FileProvider" android:exported="false" />
             <provider android:name="com.klinker.android.send_message.MmsFileProvider" android:exported="false" />
 {aliases_xml}
